@@ -116,3 +116,42 @@ def test_resolution_change_reanchors(tmp_path):
     for i in range(5):
         fm.step(small, (5 + i) / 30)  # must not raise
     assert fm.anchor_shape == small.shape[:2]
+
+
+def test_drop_just_off_the_face_is_a_miss(tmp_path):
+    _, ev, _, _ = run(scenes_with_drop((880, 520)), tmp_path)  # outside the face oval, still on the print
+    assert [(r.outcome, r.zone) for r in results(ev)] == [("miss", "off_face")]
+
+
+def test_extra_drop_after_calibration_is_not_reported(tmp_path):
+    b = synth.base()
+    d1 = synth.add_drop(b, (720, 340))
+    d2 = synth.add_drop(d1, synth.CHEEK_PT)
+    scenes = [b] * 25 + [d1] * 40 + [synth.add_hand(d2, 500, 420)] * 10 + [d2] * 40
+    fm, ev, _, _ = run(scenes, tmp_path, calibrate=True)
+    assert [e[0] for e in ev if e[0] != "armed"] == ["calibrated"]
+    assert fm.runner.result is None  # nothing drawn as a scored HIT/MISS
+
+
+def test_result_logs_landing_error_in_iris_units(tmp_path):
+    _, ev, _, _ = run(scenes_with_drop(synth.CHEEK_PT), tmp_path)
+    (r,) = results(ev)
+    assert r.err_up < -1.0 and abs(r.err_side) < 1.0 and r.to_dict()["err_up"] == r.err_up
+
+
+def test_side_cue_does_not_follow_result(tmp_path):
+    # A miss off to the side: a "move left/right" cue must not cut off the spoken result.
+    (tmp_path / "aim.json").write_text('{"offset": [4.0, -0.7]}')
+    d = synth.add_drop(synth.base(), (850, 330))
+    frames, lms = drifting(scenes_with_drop((850, 330)) + [d] * 60)
+    said = []
+    fm = FaceMode(dict(DEFAULTS, aim_file=str(tmp_path / "aim.json")), Script(lms),
+                  lambda line: None, lambda text: said.append((i, text)))
+    fm.start_trial()
+    res_at = None
+    for i, f in enumerate(frames):
+        for e in fm.step(f, i / 30):
+            if e[0] == "result":
+                res_at = i
+    assert res_at is not None
+    assert not [t for j, t in said if res_at <= j < res_at + 90]

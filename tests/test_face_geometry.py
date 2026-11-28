@@ -22,7 +22,7 @@ def test_homography_none_when_degenerate():
 
 def test_zones_from_landmarks_classify():
     z = face.zones_from_landmarks(facefake.landmarks(), [1280, 720])
-    assert [x["name"] for x in z.zones] == ["eye_l", "eye_r", "face"]
+    assert [x["name"] for x in z.zones] == ["eye_l", "eye_r", "face", "off_face"]
     assert z.classify((720, 340))["outcome"] == "hit"
     assert z.classify((640, 550))["name"] == "face"
     assert z.classify((100, 100)) is None and z.outside == "off_face"

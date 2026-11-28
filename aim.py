@@ -25,11 +25,12 @@ class AimController:
         if err is None:
             return None
         s = self.s
-        if err.on_target:
-            target = s["arm_center"]
-        else:
-            sign = -1 if s["arm_invert"] else 1
-            target = s["arm_center"] + sign * s["arm_gain"] * err.up
+        # Continuous deadband: no correction within arm_deadband of the eye centre, then a
+        # ramp. (Snapping to centre whenever the aim is inside the lid made the arm jump
+        # ~10 degrees each time the aim crossed the lid line.)
+        sign = -1 if s["arm_invert"] else 1
+        excess = max(0.0, abs(err.up) - s["arm_deadband"])
+        target = s["arm_center"] + sign * s["arm_gain"] * math.copysign(excess, err.up)
         target = min(max(target, s["arm_min"]), s["arm_max"])
         self.angle += s["arm_ema"] * (target - self.angle)
         a = int(round(self.angle))
@@ -47,6 +48,12 @@ class AimVoice:
         self.last_said = -math.inf
         self.side_run = 0        # consecutive frames off to one side (signed)
         self.lost_since = None
+        self.lost_said = False   # "can't see the face" is said once per loss
+
+    def hold(self, now):
+        """Someone else just spoke (a result, "Ready"): no cue for a full cooldown."""
+        self.last_said = now
+        self.side_run = 0
 
     def _say(self, text, now):
         if now - self.last_said < self.s["voice_cooldown_s"]:
@@ -59,10 +66,13 @@ class AimVoice:
             self.side_run = 0
             if self.lost_since is None:
                 self.lost_since = now
-            if now - self.lost_since >= self.s["face_lost_say_s"]:
-                return self._say(FACE_LOST, now)
+            if not self.lost_said and now - self.lost_since >= self.s["face_lost_say_s"]:
+                said = self._say(FACE_LOST, now)
+                self.lost_said = said is not None
+                return said
             return None
         self.lost_since = None
+        self.lost_said = False
         if abs(err.side) <= self.s["side_tol"]:
             self.side_run = 0
             return None

@@ -37,6 +37,8 @@ class TrialResult:
     hint: str = None
     errors: list = field(default_factory=list)
     guide_deployed: bool = False
+    err_up: float = None           # face mode: landing vs nearest eye centre, iris diameters (+ = towards forehead)
+    err_side: float = None         # face mode: + = towards the person's left
     t: float = field(default_factory=time.time)
 
     def to_dict(self):
@@ -194,6 +196,12 @@ class TrialRunner:
         a = self.last
         return (self.state == self.WAITING and a is not None and not a.blobs
                 and a.occlusion >= self.s["occlusion_frac"] and self._still >= self.s["stale_frames"])
+
+    def stop(self):
+        """Back to IDLE without a result (e.g. after a calibration drop)."""
+        self.state = self.IDLE
+        self.result = None
+        self.last = None
 
     def mark_off_plate(self):
         """Operator says the drop missed the plate entirely."""

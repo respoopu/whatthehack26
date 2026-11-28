@@ -401,6 +401,7 @@ class App:
                 self.debug = not self.debug
             elif k == ord("c") and self.face_mode:
                 self.face.calibrate()
+                self.face.cues.hold(time.time())
                 self.voice.say("Calibrating. Give one drop.")
             elif k in (ord("g"), ord("m"), ord("z")) and self.face_mode:
                 print("[keys] G, M and Z only work with --manual-zones")

@@ -72,3 +72,35 @@ def test_calibration_round_trip_and_bad_file(tmp_path, capsys):
     assert load_aim(p) == off
     assert aim_point((720, 1280, 3), off, 40.0) == (700.0, 400.0)
     assert aim_point((720, 1280, 3), off, 80.0) == (760.0, 440.0)  # closer camera: offset scales
+
+
+def test_hold_suppresses_cues_after_other_speech():
+    # The app speaks results/"Ready"; an aim cue right after would cut that line off.
+    v = AimVoice(S)
+    for i in range(20):
+        v.update(err(side=2.0), i / 30)  # first cue fires at frame 9
+    v.hold(1.0)
+    out = [v.update(err(side=2.0), 1.0 + i / 30) for i in range(1, 100)]  # next 3.3 s
+    assert not any(out)
+
+
+def test_face_lost_said_once_per_loss():
+    v = AimVoice(S)
+    out = [v.update(None, i / 30) for i in range(600)]  # 20 s with no face
+    assert len([o for o in out if o]) == 1
+    v.update(err(), 21.0)  # face back
+    out = [v.update(None, 21.0 + i / 30) for i in range(1, 90)]
+    assert len([o for o in out if o]) == 1
+
+
+def test_arm_target_continuous_at_lid_edge():
+    # Aim hovering on the lid line must not flip the arm between centre and a 10-degree offset.
+    a, b = AimController(S), AimController(S)
+    for t in range(80):
+        a.update(err(up=0.55, on=True), t * 0.2)
+        b.update(err(up=0.55, on=False), t * 0.2)
+    assert abs(a.angle - b.angle) < 1.0
+    c = AimController(S)
+    for t in range(80):
+        c.update(err(up=0.3, on=False), t * 0.2)
+    assert abs(c.angle - 90) < 1.0  # inside the deadband

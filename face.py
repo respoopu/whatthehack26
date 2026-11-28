@@ -25,6 +25,9 @@ EYE_CORNERS = [33, 133, 263, 362]
 STABLE = FACE_OVAL + NOSE + BROWS + EYE_CORNERS  # used for the homography (no lips)
 
 ZONE_COLORS = {"hit": [60, 200, 60], "miss": [200, 200, 200]}
+# Drops are watched for a little beyond the face outline, so one that just misses the
+# face is judged ("off_face", a miss) instead of never being seen.
+OFF_FACE_SCALE = 1.25
 
 
 def trim(frame, t):
@@ -58,11 +61,14 @@ def warp_points(pts, H):
 
 
 def zones_from_landmarks(lm, size):
-    """eye_l / eye_r (hit) and face (miss) polygons, in priority order."""
-    lm = np.asarray(lm)
-    defs = [("eye_l", "Eye", "hit", EYE0), ("eye_r", "Eye", "hit", EYE1), ("face", "Face", "miss", FACE_OVAL)]
-    zones = [{"name": n, "label": label, "outcome": o, "color": ZONE_COLORS[o],
-              "points": np.round(lm[idx]).astype(int).tolist()} for n, label, o, idx in defs]
+    """eye_l / eye_r (hit), face and a margin around it called off_face (miss), in priority order."""
+    lm = np.asarray(lm, np.float64)
+    oval = lm[FACE_OVAL]
+    c = oval.mean(axis=0)
+    polys = [("eye_l", "Eye", "hit", lm[EYE0]), ("eye_r", "Eye", "hit", lm[EYE1]),
+             ("face", "Face", "miss", oval), ("off_face", "Off face", "miss", c + OFF_FACE_SCALE * (oval - c))]
+    zones = [{"name": n, "label": label, "outcome": o, "color": ZONE_COLORS[o] if n != "off_face" else [110, 110, 110],
+              "points": np.round(p).astype(int).tolist()} for n, label, o, p in polys]
     return Zones(zones, size=size, outside="off_face")
 
 
@@ -111,7 +117,10 @@ def aim_error(lm, pt):
 
 def landing_hint(lm, pt, tol):
     """Coaching line for where a drop landed relative to the nearest eye, or None if close."""
-    e = aim_error(lm, pt)
+    return hint_from_error(aim_error(lm, pt), tol)
+
+
+def hint_from_error(e, tol):
     if e.up > tol:
         return "Too high. Aim a little lower."
     if e.up < -tol:

@@ -12,7 +12,7 @@ import cv2
 import numpy as np
 
 from aim import AimController, AimVoice, aim_point, load_aim, offset_from_landing, save_aim
-from face import aim_error, homography, iris_diameter, landing_hint, trim, warp_points, zones_from_landmarks
+from face import aim_error, hint_from_error, homography, iris_diameter, trim, warp_points, zones_from_landmarks
 from vision import TrialRunner
 
 
@@ -96,7 +96,10 @@ class FaceMode:
         for ev in self.runner.step(warped):
             if ev[0] == "result":
                 ev = self._on_result(ev[1])
+            elif ev[0] == "extra_drop" and self.runner.state == self.runner.IDLE:
+                continue
             events.append(ev)
+            self.cues.hold(now)  # the app speaks on every event; don't talk over it
         return events
 
     def _anchor(self, lm, shape, new_trial):
@@ -115,8 +118,11 @@ class FaceMode:
             self.offset = offset_from_landing(self.frame_shape, landing, iris_diameter(self.lm))
             save_aim(self.s["aim_file"], self.offset)
             self.calibrating = False
+            self.runner.stop()  # not a scored trial: no extra-drop watch, no HIT/MISS on screen
             print(f"[aim] calibrated: offset {self.offset[0]:+.2f}, {self.offset[1]:+.2f} iris diameters")
             return ("calibrated", r)
+        e = aim_error(self.anchor_lm, (r.x, r.y))
+        r.err_up, r.err_side = round(e.up, 2), round(e.side, 2)
         if r.outcome == "miss":
-            r.hint = landing_hint(self.anchor_lm, (r.x, r.y), self.s["hint_tol"])
+            r.hint = hint_from_error(e, self.s["hint_tol"])
         return ("result", r)

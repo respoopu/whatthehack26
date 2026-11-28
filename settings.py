@@ -62,6 +62,8 @@ DEFAULTS = {
     "arm_min": 30,
     "arm_max": 150,
     "arm_gain": 15.0,
+    # No correction while the up/down error is within this many iris diameters of the eye centre.
+    "arm_deadband": 0.5,
     # Flip if the arm moves the wrong way.
     "arm_invert": False,
     # Only send a new angle when it changed by this many degrees, at most arm_max_hz times a second.
