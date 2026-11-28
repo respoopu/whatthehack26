@@ -187,7 +187,8 @@ same Wi-Fi ("Add to Home Screen" makes it look like an app).
   from the aim target, each eye, with vs without the arm rest.
 - **Remembered arm position:** after each HIT the arm angle is saved; the person's
   home angle is the median of their last 5 hits. Their next session parks the arm
-  there and treats it as on-target, instead of 132 for everyone.
+  there and treats it as on-target, instead of 132 for everyone. It only learns
+  with the arm connected (`--serial`) and a named person; Guest always starts at 132.
 - **Reminders:** daily times per person. The laptop says "<Name>, it's time for
   your eye drops." Only while `web.py` is running. A reminder counts as taken if a
   session with a scored drop starts from 30 min before to 2 h after it.
