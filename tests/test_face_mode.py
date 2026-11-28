@@ -36,11 +36,11 @@ def drifting(scenes, lost=(), seed=1, jitter=0.7):
     return frames, lms
 
 
-def run(scenes, tmp, lost=(), calibrate=False, settings=None, seed=1, jitter=0.7):
+def run(scenes, tmp, lost=(), calibrate=False, settings=None, seed=1, jitter=0.7, home=None):
     frames, lms = drifting(scenes, lost, seed, jitter)
     sent, said = [], []
     s = dict(DEFAULTS, aim_file=str(tmp / "aim.json"), **(settings or {}))
-    fm = FaceMode(s, Script(lms), sent.append, said.append)
+    fm = FaceMode(s, Script(lms), sent.append, said.append, home=home)
     if calibrate:
         fm.calibrate()
     fm.start_trial()
@@ -165,3 +165,10 @@ def test_live_aim_targets_aim_target_down(tmp_path, down):
     up, _ = face_axes(fm.lm)
     below = float((centre - np.asarray(fm.err.target)) @ up) / iris_diameter(fm.lm)
     assert abs(below - down) < 0.02
+
+
+def test_scored_drop_logs_eye_and_arm_angle(tmp_path):
+    # The arm sits at the person's home angle (aim is on target), and the drop records it.
+    _, ev, _, _ = run(scenes_with_drop((720, 340)), tmp_path, home=120)
+    (r,) = results(ev)
+    assert r.eye == r.zone == "eye_l" and r.arm_angle == 120

@@ -17,14 +17,14 @@ from vision import TrialRunner
 
 
 class FaceMode:
-    def __init__(self, settings, tracker, send, say):
+    def __init__(self, settings, tracker, send, say, home=None):
         self.s = settings
         self.tracker = tracker
         self.send = send
         self.say = say
         # zones are set when a trial anchors on a face; change/motion tolerate landmark jitter
         self.runner = TrialRunner(dict(settings, align_tol_px=settings["face_align_tol_px"]), None)
-        self.ctrl = AimController(settings)
+        self.ctrl = AimController(settings, home)
         self.cues = AimVoice(settings)
         self.offset = load_aim(settings["aim_file"])
         self.lm = None
@@ -123,6 +123,8 @@ class FaceMode:
             return ("calibrated", r)
         e = aim_error(self.anchor_lm, (r.x, r.y), self.s["aim_target_down"])
         r.err_up, r.err_side = round(e.up, 2), round(e.side, 2)
+        r.eye = ("eye_l", "eye_r")[e.eye]
+        r.arm_angle = self.ctrl.last_sent
         if r.outcome == "miss":
             r.hint = hint_from_error(e, self.s["hint_tol"])
         return ("result", r)

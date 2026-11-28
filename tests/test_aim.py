@@ -123,3 +123,16 @@ def test_arm_target_continuous_at_lid_edge():
     feed(a, [0.55] * 70)
     feed(b, [0.45] * 70)
     assert abs(a.angle - b.angle) < 1.5
+
+
+def test_park_and_on_target_use_home():
+    c = AimController(S, home=100)  # default arm_max is 150
+    assert c.park() == 100
+    assert feed(c, [0.0] * 61) == []  # on target: stays at the home angle
+    sent = feed(c, [2.0] * 61, t0=10.0)
+    assert sent[-1][1] == round(100 + 15.0 * (2.0 - 0.5))
+
+
+def test_home_clamped_and_default():
+    assert AimController(S, home=500).home == S["arm_max"]
+    assert AimController(S).home == S["arm_center"]

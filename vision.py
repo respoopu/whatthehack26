@@ -39,6 +39,8 @@ class TrialResult:
     guide_deployed: bool = False
     err_up: float = None           # face mode: landing vs aim target (lower half of nearest eye), iris diameters (+ = towards forehead)
     err_side: float = None         # face mode: + = towards the person's left
+    eye: str = None                # face mode: nearest eye, "eye_l" | "eye_r"
+    arm_angle: int = None          # face mode: arm servo angle when the drop landed
     t: float = field(default_factory=time.time)
 
     def to_dict(self):
