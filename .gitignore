@@ -5,3 +5,5 @@ __pycache__/
 zones.json
 models/
 aim.json
+profiles.json
+profiles.json.tmp
