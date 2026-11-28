@@ -15,7 +15,14 @@ explainable, and needs no training data.
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
+mkdir -p models && curl -L -o models/face_landmarker.task \
+  https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task
 ```
+
+The face model (`models/face_landmarker.task`, ~4 MB) is needed for face mode and
+isn't in the repo. If you already had `opencv-python` installed, uninstall it first
+(`pip uninstall opencv-python`): MediaPipe uses `opencv-contrib-python`, and both
+can't be installed at once.
 
 **Windows**
 

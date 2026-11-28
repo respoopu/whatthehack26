@@ -3,6 +3,7 @@ axes, aim error, and the homography that lines frames up with the printed face.
 
 Pure numpy/OpenCV, so it can be tested on synthetic landmarks. MediaPipe is only
 imported by FaceTracker."""
+import os
 from dataclasses import dataclass
 
 import cv2
@@ -113,3 +114,45 @@ def landing_hint(lm, pt, tol):
     if abs(e.side) > tol:
         return "Off to the side. Line the tip up over the eye."
     return None
+
+
+MODEL_HELP = ("Download it with:\n"
+              "  mkdir -p models && curl -L -o models/face_landmarker.task "
+              "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task\n"
+              "or run the old click-to-draw mode with --manual-zones.")
+
+
+class FaceTrackerError(RuntimeError):
+    pass
+
+
+class FaceTracker:
+    """MediaPipe Face Landmarker (video mode, one face). detect() returns 478 pixel points or None."""
+
+    def __init__(self, model_path):
+        if not os.path.exists(model_path):
+            raise FaceTrackerError(f"Face model not found at {model_path} (expected models/face_landmarker.task).\n"
+                                   + MODEL_HELP)
+        try:
+            import mediapipe as mp
+            from mediapipe.tasks.python import BaseOptions, vision
+        except ImportError as e:
+            raise FaceTrackerError(f"mediapipe is not installed ({e}). Run: pip install -r requirements.txt\n"
+                                   "The face model lives at models/face_landmarker.task. " + MODEL_HELP)
+        self._mp = mp
+        opts = vision.FaceLandmarkerOptions(base_options=BaseOptions(model_asset_path=model_path),
+                                            running_mode=vision.RunningMode.VIDEO, num_faces=1)
+        self._lm = vision.FaceLandmarker.create_from_options(opts)
+        self._last_ts = -1
+
+    def detect(self, frame_bgr, ts_ms):
+        ts = int(ts_ms)
+        if ts <= self._last_ts:
+            ts = self._last_ts + 1  # MediaPipe needs strictly increasing timestamps
+        self._last_ts = ts
+        rgb = np.ascontiguousarray(cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB))
+        res = self._lm.detect_for_video(self._mp.Image(image_format=self._mp.ImageFormat.SRGB, data=rgb), ts)
+        if not res.face_landmarks:
+            return None
+        h, w = frame_bgr.shape[:2]
+        return np.array([(p.x * w, p.y * h) for p in res.face_landmarks[0]], np.float32)
