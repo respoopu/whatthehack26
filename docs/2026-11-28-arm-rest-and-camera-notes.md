@@ -2,11 +2,12 @@
 
 These are reference notes from the design discussions of 2026-11-28 and the
 team's pitch PDF ("SteadyDrop — Hackathon Pitch & Competitive Differentiation").
-The code repo is still called DropCoach.
+The code repo is still called DropCoach. Updated 2026-11-29 with the hardware
+bring-up, arm tuning and aim-target changes (see "2026-11-29 changes" below).
 
-Nothing here is an approved design, and nothing beyond what is already in the
-repo has been built. Items marked **(proposal)** are suggestions that have not
-been agreed.
+Face mode (the printed-face demo) is built on branch `face-aim-mode`; its design
+is in `docs/superpowers/specs/2026-11-28-face-aim-design.md`. Items marked
+**(proposal)** are suggestions that have not been agreed.
 
 ## Pitch summary (from the PDF)
 
@@ -108,18 +109,19 @@ been agreed.
 
 - **Target:** a **printed photo of a real human face**, so face and eye
   detection is needed. The practice eye dome is no longer in the demo.
-- **Camera:** a phone (the team has no webcams), with a **top-down view of the
-  face**. The position should be whatever gives the best view of the drop
-  hitting the eye.
-- **Liquid:** blue-dyed water on the print. The existing blue-dye detector judges
-  HIT, NEAR or MISS.
+- **Camera:** a USB webcam (Creative Live! Cam, `--camera 0` on the MacBook)
+  with a **top-down view of the face**, mounted rigidly to the eye-drop bottle.
+  Replaced the phone/DroidCam setup on 2026-11-29; DroidCam still works.
+- **Liquid:** **green**-dyed water on the print (switched from blue). Landing
+  anywhere in the eye is a HIT; anywhere else is a MISS.
+- **Voice:** from the MacBook speakers (macOS `say`). Not from the ESP32.
 
 - **The miniature arm is shown standalone,** not attached to a person.
-- **Demo moment:** someone holds the phone camera together with the eye-drop
+- **Demo moment:** someone holds the camera together with the eye-drop
   bottle above the printed face. The CV works out where the bottle is aimed
   relative to the eye, and the miniature arm's servo moves to show the arm
   correction needed (up/down). Left/right is spoken.
-- Phone height about 15-30 cm (it can't focus closer than about 8-10 cm). Frame
+- Camera height about 15-30 cm (a phone can't focus closer than about 8-10 cm). Frame
   the whole face so MediaPipe can find it.
 
 ## Team decisions (resolved 2026-11-28)
@@ -133,9 +135,25 @@ These override the pitch where they differ:
 3. **The prototype is a miniature, unloaded arm,** shown standalone. Holding the
    camera and bottle above the eye makes the arm move, to show the correction
    the user's arm would need.
-4. **Microcontroller: ESP32** (as in the repo). Not Arduino.
+4. **Microcontroller: ESP32** (as in the repo). Not Arduino. The board turned
+   out to be an **ESP32-S3** (see 2026-11-29 changes).
+5. **Camera setup A:** the camera is attached to the bottle and held together
+   above the print. B (fixed camera plus sticker) is the fallback.
+6. **No separate lower-lid result.** Landing anywhere in the eye is a HIT; the
+   pocket and NEAR outcomes are dropped. **Updated 2026-11-29:** the arm now
+   *aims* at the lower half of the eye (nearer the lower-lid pocket), but
+   scoring is unchanged.
+7. **(2026-11-29) Audio stays on the MacBook speakers.** No speaker or buzzer on
+   the ESP32: every result already has a voice line, and the LEDs show it too.
+8. **(2026-11-29) Calibrate once.** With the bottle fixed to the camera, one
+   calibration drop is reused for all tests and the demo.
 
 ## What exists in the code vs what the pitch needs
+
+*Written 2026-11-28, before face mode was built. As of 2026-11-29 every item
+under "Missing" except the mm landing error is built (face mode: auto zones from
+MediaPipe, iris-unit aim error split along the face's axes, `ARM <angle>`
+servo control, voice cooldown, aim calibration). The dye is now green.*
 
 **Exists (repo DropCoach):**
 
@@ -236,7 +254,7 @@ Landmarker.
 
 ## Setup notes
 
-- The venv runs Python 3.14.5 with `opencv-python` 5.1.0 and numpy 2.5.5.
+- The venv runs Python 3.14.5 with `opencv-contrib-python` 5.1.0.95 (replaced `opencv-python`) and numpy 2.5.5.
 - `mediapipe` 1.2.3 has a macOS arm64 wheel for Python 3.14.
   - It depends on `opencv-contrib-python`, which clashes with `opencv-python`
     because both provide `cv2`.
@@ -248,17 +266,125 @@ Landmarker.
     `--camera http://<ip>:4747/video/force/1280x720`.
   - Lock exposure where possible.
 
+- **Firmware upload (ESP32-S3):** see "2026-11-29 changes" for the exact
+  `arduino-cli` command and board package version.
+
+## 2026-11-29 changes
+
+### Why the servo didn't move (solved)
+
+The app printed `ARM <angle>` lines, but the servo stayed still. The board was
+running an Espressif example program (it printed `example: print -> stdout`), so
+the DropCoach firmware had never been uploaded. Two other traps:
+
+- The app only sends to the board with `--serial <port>`. Without it, commands
+  are printed and nothing else.
+- The board has two USB-C ports. Use the one labelled **UART**. The firmware's
+  `Serial` is on that port; commands sent through the **USB** port never reach
+  it, and GPIO 19 (yellow LED) is also a data pin of the USB port.
+
+### Board, wiring and firmware
+
+- **Board:** ESP32-S3 dev board (ESP32-S3-WROOM-1), on the Mac as
+  `/dev/cu.usbserial-1410` (UART port, USB-C cable).
+- **Servo (SG90):**
+
+  | Servo wire | ESP32-S3 pin |
+  |---|---|
+  | orange (signal) | GPIO 13 |
+  | red (power) | 5V (VIN) |
+  | brown (ground) | GND |
+
+  The jumper extension changes colours (servo brown/red/orange become
+  brown/black/red jumpers), so trace by position, not colour.
+- **LEDs:** green GPIO 18 (hit), yellow GPIO 19 (miss flashes), blue GPIO 21,
+  each through 220 ohm. Button GPIO 4 and knob GPIO 34 are unused in face mode
+  (GPIO 34 can't read analog on the S3).
+- **Toolchain:** `brew install arduino-cli`, ESP32 board package
+  **3.3.13** (version 4.0.0 breaks ESP32Servo 3.2.1), library ESP32Servo 3.2.1.
+  Upload:
+
+  ```
+  arduino-cli compile --upload -p /dev/cu.usbserial-1410 --fqbn esp32:esp32:esp32s3 firmware/dropcoach_esp32
+  ```
+
+- **Firmware behaviour:**
+  - The servo is **not driven at power-up**. It stays limp until the first
+    `ARM`/`GUIDE` command, which jumps straight to that angle (a hobby servo has
+    no position feedback).
+  - After that, every move is slewed at **60 degrees per second**.
+  - `SERVO OFF` makes it go limp. `PING` answers `PONG`.
+  - The LEDs flash green, yellow, blue once at boot as a wiring check.
+
+### Arm range (groupmates hot-glued the 3D-printed parts)
+
+Found by hand with `servo_jog.py --serial <port>` (type an angle, `+5`/`-5` to
+nudge, `off`, `q`):
+
+| | Angle | Set in |
+|---|---|---|
+| Lowest safe | 65 | firmware `ARM_MIN`, `settings.json` `arm_min` |
+| Highest | 180 (the servo's own limit) | firmware `ARM_MAX`, `settings.json` `arm_max` |
+| Centre (neutral) | 132 | firmware `ARM_CENTER`, `settings.json` `arm_center` |
+
+If the arm is rebuilt, rerun `servo_jog.py` and update both places.
+
+### Arm and voice tuning
+
+- **Calmer arm:** following every frame made the arm twitchy. It now watches the
+  aim for `arm_update_s` (**2 s**), then makes one move to the median aim of that
+  window, skipped if under `arm_min_step` (**3 degrees**). Together with the
+  firmware slew, the user sees a few deliberate moves instead of jitter. Raise
+  `arm_update_s` to 3 if it still feels busy; lower `arm_gain` (15 degrees per
+  iris width) if each move is too large.
+- **Left/right voice was inverted** on this rig: `side_invert` is `true` in
+  `settings.json`.
+- **Aim target in the lower half of the eye:** the arm aims
+  `aim_target_down` = **0.25** iris widths below the iris centre, towards the
+  chin along the face's own axis (so it works with a tilted print). The arm,
+  left/right cues, on-screen arrow and miss hints all use it. Scoring is
+  unchanged: a drop anywhere in the eye is a HIT. Keep it under about 0.4, or
+  the target nears the lid edge. On a flat print the lower half of the eye
+  stands in for the real lower-lid pocket, which only exists when the lid is
+  pulled down.
+
+### Audio
+
+- Voice comes from the MacBook speakers and works (`say` tested).
+- The 37-in-1 sensor kit has no speaker: "Bigsound" is a microphone module, and
+  the buzzers can only beep. The ESP32-S3 has no audio output of its own.
+- If speech ever has to come from the device: a DFPlayer Mini MP3 module plus a
+  small speaker, playing pre-recorded clips of the app's dozen fixed phrases.
+  Not planned.
+
+### Calibration
+
+One calibration covers every test, as long as the bottle stays fixed to the
+camera. It is saved in `aim.json` (git-ignored, so it lives on the laptop that
+calibrated) and loaded on every start. The offset is stored in iris widths, so
+it holds at different heights above the face.
+
+- Point the camera straight down, the direction the drop falls. A tilted camera
+  makes the landing spot shift with height.
+- Keep the nozzle close to the lens and just out of the picture (crop with
+  `image_trim` if it shows).
+- Recalibrate if the mount is bumped or re-glued, the camera is swapped, or you
+  run on another laptop (or copy `aim.json`).
+
+### Next steps
+
+1. Mount the bottle to the webcam (camera straight down, nozzle beside the lens).
+2. On the demo laptop:
+   `.venv/bin/python app.py --camera 0 --serial /dev/cu.usbserial-1410`
+3. Calibrate with green water on the printed face: **C**, **SPACE**, one drop,
+   hold still until "Aim calibrated."
+4. Practice drops: check HIT and MISS are detected and spoken; tune the dye range
+   with `tune_color.py` and `min_blob_area` if needed.
+
 ## Deferred
 
-- **Safety (travel limits, speed, never moving toward the eye):** skipped for
-  now by team decision. The pitch makes safety claims (unloaded miniature, a
-  manual support for people, dye only on the target), and the demo should keep
-  to them.
-
-5. **Camera setup A:** the phone is attached to the bottle and held together
-   above the print. B (fixed phone plus sticker) is the fallback.
-6. **No lower-lid target.** Landing anywhere in the eye is a HIT. The pocket and
-   NEAR outcomes are dropped.
-
-The design for building this is in
-`docs/superpowers/specs/2026-11-28-face-aim-design.md`.
+- **Safety (never moving toward the eye, loaded arm):** skipped for now by team
+  decision. The pitch makes safety claims (unloaded miniature, a manual support
+  for people, dye only on the target), and the demo should keep to them. Partly
+  covered since 2026-11-29: travel limits (65-180) in both app and firmware, a
+  slewed 60 degree/s servo, and no movement at power-up.
