@@ -1,0 +1,118 @@
+"""FaceMode on a synthetic scene seen by a slowly drifting handheld camera with
+jittery landmarks: judging, face loss, waiting for a face, calibration, resolution change."""
+import cv2
+import numpy as np
+import pytest
+
+import facefake
+import synth
+from face_mode import FaceMode
+from settings import DEFAULTS
+
+
+class Script:
+    """Tracker that replays a list of landmarks (None = no face)."""
+
+    def __init__(self, seq):
+        self.seq, self.i = seq, 0
+
+    def detect(self, f, ts):
+        v = self.seq[min(self.i, len(self.seq) - 1)]
+        self.i += 1
+        return v
+
+
+def drifting(scenes, lost=(), seed=1, jitter=0.7):
+    """Camera drifts slowly; returns (frames, landmarks) as the phone would see them."""
+    rng = np.random.default_rng(seed)
+    L0, frames, lms = facefake.landmarks(), [], []
+    for t, s in enumerate(scenes):
+        H = np.vstack([cv2.getRotationMatrix2D((640, 360), 0.05 * t, 1.0), [0, 0, 1]])
+        H[0, 2] += 1.0 * t
+        H[1, 2] -= 0.6 * t
+        frames.append(synth.noisy(cv2.warpPerspective(s, H, (synth.W, synth.H)), rng))
+        lm = facefake.transform(L0, H) + rng.normal(0, jitter, L0.shape).astype(np.float32)
+        lms.append(None if t in lost else lm)
+    return frames, lms
+
+
+def run(scenes, tmp, lost=(), calibrate=False, settings=None, seed=1, jitter=0.7):
+    frames, lms = drifting(scenes, lost, seed, jitter)
+    sent, said = [], []
+    s = dict(DEFAULTS, aim_file=str(tmp / "aim.json"), **(settings or {}))
+    fm = FaceMode(s, Script(lms), sent.append, said.append)
+    if calibrate:
+        fm.calibrate()
+    fm.start_trial()
+    ev = [e for i, f in enumerate(frames) for e in fm.step(f, i / 30)]
+    return fm, ev, sent, said
+
+
+def scenes_with_drop(pt, n_before=25, n_hand=10, n_after=40):
+    b = synth.base()
+    d = synth.add_drop(b, pt)
+    return [b] * n_before + [synth.add_hand(d, 500, 420)] * n_hand + [d] * n_after
+
+
+def results(ev):
+    return [e[1] for e in ev if e[0] == "result"]
+
+
+def test_hit_in_eye_while_camera_drifts(tmp_path):
+    _, ev, sent, _ = run(scenes_with_drop((720, 340)), tmp_path)
+    res = results(ev)
+    assert len(res) == 1 and res[0].outcome == "hit" and res[0].zone == "eye_l"
+    assert all(line.startswith("ARM ") for line in sent)
+
+
+@pytest.mark.parametrize("seed", [2, 3, 4])
+def test_hit_survives_landmark_jitter(tmp_path, seed):
+    # MediaPipe points jitter by a pixel or so; each warped frame then shifts slightly.
+    _, ev, _, _ = run(scenes_with_drop((720, 340)), tmp_path, seed=seed, jitter=1.5)
+    assert [(r.outcome, r.zone) for r in results(ev)] == [("hit", "eye_l")]
+
+
+@pytest.mark.parametrize("seed", [2, 3])
+def test_no_false_result_under_jitter(tmp_path, seed):
+    _, ev, _, _ = run([synth.base()] * 90, tmp_path, seed=seed, jitter=1.5)
+    assert not results(ev)
+
+
+def test_miss_on_cheek_has_hint(tmp_path):
+    _, ev, _, _ = run(scenes_with_drop(synth.CHEEK_PT), tmp_path)
+    (r,) = results(ev)
+    assert (r.outcome, r.zone) == ("miss", "face") and r.hint.startswith("Too low")
+
+
+def test_no_drop_no_result(tmp_path):
+    _, ev, _, _ = run([synth.base()] * 90, tmp_path)
+    assert not results(ev)
+
+
+def test_face_lost_mid_trial_still_judges(tmp_path):
+    _, ev, _, _ = run(scenes_with_drop((720, 340)), tmp_path, lost=range(30, 40))
+    assert [r.outcome for r in results(ev)] == ["hit"]
+
+
+def test_space_with_no_face_waits_then_arms(tmp_path):
+    fm, ev, _, _ = run(scenes_with_drop((720, 340), n_before=40), tmp_path, lost=range(0, 15))
+    assert ("armed",) in ev and [r.outcome for r in results(ev)] == ["hit"]
+
+
+def test_calibration_drop_sets_offset_and_is_not_a_result(tmp_path):
+    fm, ev, _, _ = run(scenes_with_drop((720, 340)), tmp_path, calibrate=True)
+    assert [e[0] for e in ev if e[0] in ("result", "calibrated")] == ["calibrated"]
+    assert (tmp_path / "aim.json").exists() and not fm.calibrating
+
+
+def test_resolution_change_reanchors(tmp_path):
+    lm = facefake.landmarks()
+    fm = FaceMode(dict(DEFAULTS, aim_file=str(tmp_path / "a.json")),
+                  Script([lm] * 5 + [lm * 0.5] * 5), lambda line: None, lambda text: None)
+    fm.start_trial()
+    for i in range(5):
+        fm.step(synth.base(), i / 30)
+    small = cv2.resize(synth.base(), (640, 360))
+    for i in range(5):
+        fm.step(small, (5 + i) / 30)  # must not raise
+    assert fm.anchor_shape == small.shape[:2]

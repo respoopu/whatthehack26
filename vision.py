@@ -47,6 +47,18 @@ def _blur(img):
     return cv2.GaussianBlur(img, (5, 5), 0)
 
 
+def _diff(ref, img, tol_px):
+    """Per-pixel absolute difference. With tol_px > 0, a pixel only counts as different
+    if it differs from every reference pixel within tol_px, so a frame that is
+    misaligned by a pixel or two (face mode, warped by jittery landmarks) doesn't light
+    up every edge. A drop is far bigger than the tolerance and still shows."""
+    if tol_px <= 0:
+        return cv2.absdiff(ref, img)
+    k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * tol_px + 1, 2 * tol_px + 1))
+    lo, hi = cv2.erode(ref, k), cv2.dilate(ref, k)
+    return cv2.max(cv2.subtract(img, hi), cv2.subtract(lo, img))
+
+
 class DropDetector:
     def __init__(self, settings):
         self.s = settings
@@ -61,7 +73,8 @@ class DropDetector:
     def analyse(self, ref, frame, roi):
         s = self.s
         fb = _blur(frame)
-        change = (cv2.absdiff(_blur(ref), fb).max(axis=2) > s["diff_thresh"]).astype(np.uint8) * 255
+        d = _diff(_blur(ref), fb, s.get("align_tol_px", 0))
+        change = (d.max(axis=2) > s["diff_thresh"]).astype(np.uint8) * 255
         change &= roi
 
         hsv = cv2.cvtColor(fb, cv2.COLOR_BGR2HSV)
@@ -110,7 +123,7 @@ class MotionMeter:
         if self.prev is None:
             self.prev = g
             return 1.0
-        m = (cv2.absdiff(g, self.prev) > self.s["motion_pixel_thresh"]).astype(np.uint8) * 255
+        m = (_diff(self.prev, g, self.s.get("align_tol_px", 0)) > self.s["motion_pixel_thresh"]).astype(np.uint8) * 255
         self.prev = g
         return cv2.countNonZero(m & roi) / max(1, cv2.countNonZero(roi))
 

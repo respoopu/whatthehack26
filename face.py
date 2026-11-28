@@ -34,17 +34,22 @@ def trim(frame, t):
     return frame[top:h - bottom, left:w - right]
 
 
-def homography(src_lm, dst_lm):
-    """3x3 matrix mapping src landmarks onto dst landmarks, or None if unreliable."""
+def homography(src_lm, dst_lm, max_err_px=4.0):
+    """3x3 matrix mapping src landmarks onto dst landmarks, or None if unreliable.
+
+    Least squares over all stable points rather than RANSAC: MediaPipe's points
+    jitter smoothly (no wild outliers), so averaging all of them gives the steadiest
+    fit, while RANSAC's inlier cut-off throws whole frames away once jitter nears it."""
     src = np.asarray(src_lm, np.float32)[STABLE]
     dst = np.asarray(dst_lm, np.float32)[STABLE]
     try:
-        H, mask = cv2.findHomography(src, dst, cv2.RANSAC, 3.0)
+        H, _ = cv2.findHomography(src, dst, 0)
     except cv2.error:
         return None
-    if H is None or mask is None or mask.mean() < 0.6:
+    if H is None or not np.isfinite(H).all():
         return None
-    return H
+    err = np.linalg.norm(warp_points(src, H) - dst, axis=1).mean()
+    return H if err <= max_err_px else None
 
 
 def warp_points(pts, H):

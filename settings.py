@@ -79,6 +79,9 @@ DEFAULTS = {
     # Minimum seconds between spoken aim cues; say "can't see the face" after this long without one.
     "voice_cooldown_s": 4.0,
     "face_lost_say_s": 1.5,
+    # Face mode tolerates this much misalignment (pixels) between warped frames when
+    # looking for change/motion, because the face points jitter. Manual mode uses 0.
+    "face_align_tol_px": 3,
     # Where the calibrated aim point is saved, and the MediaPipe model file.
     "aim_file": "aim.json",
     "face_model": "models/face_landmarker.task",

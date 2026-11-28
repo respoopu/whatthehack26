@@ -1,0 +1,122 @@
+"""Face mode: the phone is fixed to the bottle and moves in the hand over a printed face.
+
+Every frame:
+  1. MediaPipe finds the face (478 points).
+  2. Aim: where the drop would land (calibrated aim point) vs the nearest eye ->
+     servo angle (up/down) and spoken left/right cues. Runs whenever a face is seen.
+  3. Judging: the frame is warped into the "anchor" frame (the view when the trial
+     started) using a homography between the face points. The print is flat, so in
+     anchor space it looks still and the existing TrialRunner works unchanged.
+No GUI and no hardware in here: send/say are callables, the tracker is injected."""
+import cv2
+import numpy as np
+
+from aim import AimController, AimVoice, aim_point, load_aim, offset_from_landing, save_aim
+from face import aim_error, homography, iris_diameter, landing_hint, trim, warp_points, zones_from_landmarks
+from vision import TrialRunner
+
+
+class FaceMode:
+    def __init__(self, settings, tracker, send, say):
+        self.s = settings
+        self.tracker = tracker
+        self.send = send
+        self.say = say
+        # zones are set when a trial anchors on a face; change/motion tolerate landmark jitter
+        self.runner = TrialRunner(dict(settings, align_tol_px=settings["face_align_tol_px"]), None)
+        self.ctrl = AimController(settings)
+        self.cues = AimVoice(settings)
+        self.offset = load_aim(settings["aim_file"])
+        self.lm = None
+        self.anchor_lm = None
+        self.anchor_shape = None
+        self.frame_shape = None
+        self.H = None              # current frame -> anchor frame
+        self.aim_pt = None
+        self.err = None
+        self.zones = None          # anchor-space zones
+        self.waiting_for_face = False
+        self.calibrating = False
+
+    # ---------- actions ----------
+    def start_trial(self):
+        """New trial: anchors on the next frame that shows a face."""
+        self.waiting_for_face = True
+
+    def rearm(self):
+        if self.anchor_lm is not None:
+            self.runner.rearm()
+
+    def calibrate(self):
+        """The next judged drop sets the aim point instead of being scored."""
+        self.calibrating = True
+
+    def park(self):
+        a = self.ctrl.park()
+        self.send(f"ARM {a}")
+        return a
+
+    # ---------- per frame ----------
+    def step(self, frame, now):
+        events = []
+        frame = trim(frame, self.s["image_trim"])
+        self.frame_shape = frame.shape[:2]
+        lm = self.tracker.detect(frame, int(now * 1000))
+        self.lm = lm
+
+        if lm is not None:
+            self.aim_pt = aim_point(frame.shape, self.offset, iris_diameter(lm))
+            self.err = aim_error(lm, self.aim_pt)
+        else:
+            self.aim_pt = self.err = None
+        angle = self.ctrl.update(self.err, now)
+        if angle is not None:
+            self.send(f"ARM {angle}")
+        cue = self.cues.update(self.err, now)
+        if cue:
+            self.say(cue)
+
+        if lm is None:
+            self.H = None
+            return events
+        if self.waiting_for_face:
+            self.waiting_for_face = False
+            self._anchor(lm, frame.shape, new_trial=True)
+        elif self.anchor_lm is not None and frame.shape[:2] != self.anchor_shape:
+            print("[face] camera resolution changed, re-anchoring")
+            self._anchor(lm, frame.shape, new_trial=False)
+        if self.anchor_lm is None or self.runner.state == self.runner.IDLE:
+            return events
+
+        self.H = homography(lm, self.anchor_lm)
+        if self.H is None:
+            return events
+        h, w = self.anchor_shape
+        warped = cv2.warpPerspective(frame, self.H, (w, h))
+        for ev in self.runner.step(warped):
+            if ev[0] == "result":
+                ev = self._on_result(ev[1])
+            events.append(ev)
+        return events
+
+    def _anchor(self, lm, shape, new_trial):
+        self.anchor_lm = np.array(lm, np.float32)
+        self.anchor_shape = shape[:2]
+        self.zones = zones_from_landmarks(self.anchor_lm, [shape[1], shape[0]])
+        self.runner.set_zones(self.zones)
+        if new_trial:
+            self.runner.start_trial()
+        else:
+            self.runner.rearm()
+
+    def _on_result(self, r):
+        if self.calibrating:
+            landing = warp_points([[r.x, r.y]], np.linalg.inv(self.H))[0]
+            self.offset = offset_from_landing(self.frame_shape, landing, iris_diameter(self.lm))
+            save_aim(self.s["aim_file"], self.offset)
+            self.calibrating = False
+            print(f"[aim] calibrated: offset {self.offset[0]:+.2f}, {self.offset[1]:+.2f} iris diameters")
+            return ("calibrated", r)
+        if r.outcome == "miss":
+            r.hint = landing_hint(self.anchor_lm, (r.x, r.y), self.s["hint_tol"])
+        return ("result", r)
