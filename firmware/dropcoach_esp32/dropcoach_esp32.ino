@@ -2,7 +2,7 @@
 // Board: "ESP32 Dev Module". Library: ESP32Servo (Library Manager). Serial: 115200.
 //
 // Pin map (matches hardware-inventory.md):
-//   Servo (guide ring)  GPIO 13   orange=signal, red=VIN (5V), brown=GND
+//   Servo (arm rest / guide ring) GPIO 13   orange=signal, red=VIN (5V), brown=GND
 //   Green LED  (hit)    GPIO 18   via 220 ohm
 //   Yellow LED (near/miss) GPIO 19 via 220 ohm
 //   Blue LED (guide in) GPIO 21   via 220 ohm
@@ -11,10 +11,12 @@
 //
 // Laptop -> ESP32 (one command per line):
 //   READY | RESULT HIT | RESULT NEAR | RESULT MISS | GUIDE IN | GUIDE OUT | PING
+//   ARM <30-150>   face mode: move the arm-rest servo to this angle (clamped; 90 = centre)
 // ESP32 -> laptop:
 //   HELLO DROPCOACH | BTN NEXT | KNOB <0-4095> | PONG
 //
-// Test without the laptop app: open Serial Monitor (115200, "Newline"), type GUIDE IN.
+// Test without the laptop app: open Serial Monitor (115200, "Newline"), type GUIDE IN
+// or ARM 30 / ARM 150 / ARM 90.
 
 #include <ESP32Servo.h>
 
@@ -28,6 +30,11 @@ const int PIN_KNOB = 34;
 // Adjust these two after mounting the guide ring.
 const int GUIDE_OUT_ANGLE = 10;   // ring swung away
 const int GUIDE_IN_ANGLE = 100;   // ring over the eye
+
+// Face mode arm limits (keep in sync with arm_min / arm_max / arm_center in settings.py).
+const int ARM_MIN = 30;
+const int ARM_MAX = 150;
+const int ARM_CENTER = 90;
 
 Servo guide;
 String rx;
@@ -58,10 +65,21 @@ void setGuide(bool in) {
   digitalWrite(PIN_BLUE, in ? HIGH : LOW);
 }
 
+// "ARM <n>": only digits accepted, so "ARM x" is ignored instead of moving to 0.
+void setArm(String arg) {
+  arg.trim();
+  if (arg.length() == 0 || arg.length() > 4) return;
+  for (unsigned int i = 0; i < arg.length(); i++) {
+    if (!isDigit(arg[i])) return;
+  }
+  guide.write(constrain(arg.toInt(), ARM_MIN, ARM_MAX));
+}
+
 void handle(String cmd) {
   cmd.trim();
   cmd.toUpperCase();
-  if (cmd == "READY")            resultLeds(false, false, false);
+  if (cmd.startsWith("ARM "))    setArm(cmd.substring(4));
+  else if (cmd == "READY")            resultLeds(false, false, false);
   else if (cmd == "RESULT HIT")  resultLeds(true, false, false);
   else if (cmd == "RESULT NEAR") resultLeds(false, true, false);
   else if (cmd == "RESULT MISS") resultLeds(false, true, true);
@@ -81,7 +99,7 @@ void setup() {
   ESP32PWM::allocateTimer(0);
   guide.setPeriodHertz(50);
   guide.attach(PIN_SERVO, 500, 2400);
-  setGuide(false);
+  guide.write(ARM_CENTER);  // face mode parks here; manual mode sends GUIDE OUT on start
 
   // Startup self-test: each LED in turn, so you can see the wiring is right.
   int leds[] = {PIN_GREEN, PIN_YELLOW, PIN_BLUE};
