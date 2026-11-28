@@ -109,47 +109,81 @@ class Zones:
                         z["color"], 1, cv2.LINE_AA)
 
 
-def edit_zones(window, snapshot):
+def edit_zones(window, snapshot, read_frame=None):
     """Click-to-draw editor. Returns Zones, or None if cancelled.
 
-    Click points around each zone. Enter = next zone, Backspace = undo, Esc = cancel."""
+    read_frame: optional callable returning (ok, frame). If given, the editor shows the
+    live camera so you can frame the plate and let focus/exposure settle while drawing.
+    Click points around each zone. Enter = next zone, Backspace = undo,
+    F = freeze/unfreeze the picture, Esc = cancel."""
     order = list(reversed(ZONE_DEFS))  # plate -> eye -> pocket
     done = []
     pts = []
+    frozen = read_frame is None
+    frame = snapshot
+    seen_visible = False
 
     def on_mouse(event, x, y, flags, param):
         if event == cv2.EVENT_LBUTTONDOWN:
             pts.append([x, y])
 
+    def finish(result, why=None):
+        cv2.setMouseCallback(window, lambda *a: None)
+        if why:
+            print(f"[zones] {why}")
+        return result
+
     cv2.setMouseCallback(window, on_mouse)
     i = 0
     while i < len(order):
         zd = order[i]
-        img = snapshot.copy()
+        if not frozen:
+            ok, f = read_frame()
+            if ok and f is not None:
+                if f.shape[:2] != frame.shape[:2] and (done or pts):
+                    done.clear(); pts.clear(); i = 0; zd = order[0]  # resolution changed: start over
+                    print("[zones] camera resolution changed, restarting zone drawing")
+                frame = f
+        img = frame.copy()
         for z in done:
             cv2.polylines(img, [np.array(z["points"], np.int32)], True, z["color"], 2, cv2.LINE_AA)
         if pts:
             cv2.polylines(img, [np.array(pts, np.int32)], len(pts) > 2, zd["color"], 2, cv2.LINE_AA)
             for p in pts:
                 cv2.circle(img, tuple(p), 4, zd["color"], -1)
-        _banner(img, [f"ZONE {i + 1}/{len(order)}: click around  {zd['label']}",
-                      "Enter = done with this zone   Backspace = undo point   Esc = cancel"])
+        view = "FROZEN" if frozen else "LIVE"
+        _banner(img, [f"ZONE {i + 1}/{len(order)}: click around  {zd['label']}   ({len(pts)} points, need 3+)",
+                      f"[{view}] Enter = done with this zone   Backspace = undo   "
+                      + ("F = freeze/unfreeze   " if read_frame else "") + "Esc = cancel"])
         cv2.imshow(window, img)
-        k = cv2.waitKey(20) & 0xFF
+        k = cv2.waitKey(1 if read_frame else 20) & 0xFF
         if k in (13, 10):
             if len(pts) >= 3:
                 done.append({**zd, "points": [list(p) for p in pts]})
                 pts.clear()
                 i += 1
+            else:
+                print(f"[zones] need at least 3 points for {zd['name']} (have {len(pts)})")
         elif k in (8, 127):
             if pts:
                 pts.pop()
+        elif k in (ord("f"), ord("F")) and read_frame:
+            frozen = not frozen
         elif k == 27:
-            cv2.setMouseCallback(window, lambda *a: None)
-            return None
-    cv2.setMouseCallback(window, lambda *a: None)
+            return finish(None, "Esc pressed")
+        # Closing the window cancels. Only trust this once the window has reported itself
+        # visible, since some backends don't support the property and always return -1.
+        try:
+            vis = cv2.getWindowProperty(window, cv2.WND_PROP_VISIBLE)
+        except cv2.error:
+            vis = 0 if seen_visible else -1
+        if vis >= 1:
+            seen_visible = True
+        elif seen_visible:
+            return finish(None, "window closed")
+    finish(None)
     # store in priority order (pocket, eye, plate)
-    return Zones(list(reversed(done)), size=[snapshot.shape[1], snapshot.shape[0]])
+    return Zones(list(reversed(done)), size=[frame.shape[1], frame.shape[0]])
 
 
 def _banner(img, lines):

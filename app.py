@@ -165,7 +165,7 @@ class App:
         if zones is None:
             if self.args.headless:
                 sys.exit(f"No usable {self.args.zones}; draw zones in the live app first (press Z).")
-            zones = edit_zones(WIN, frame)
+            zones = edit_zones(WIN, frame, self.cap.read if is_live(self.args.camera) else None)
             if zones is None:
                 sys.exit("Zone drawing cancelled.")
             zones.save(self.args.zones)
@@ -290,7 +290,7 @@ class App:
                 if ev:
                     self.handle_result(ev[1], frame)
             elif k == ord("z"):
-                new = edit_zones(WIN, frame)
+                new = edit_zones(WIN, frame, self._read if is_live(self.args.camera) else None)
                 if new is not None:
                     self.zones = new
                     self.zones.save(self.args.zones)

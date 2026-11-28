@@ -95,9 +95,11 @@ Live sources auto-retry for ~10 s if frames drop, so a Wi-Fi hiccup won't end th
 2. **Tune the dye colour** with a few drops on a spare target:
    `python tune_color.py --camera 1` → click a drop, adjust sliders until only
    drops are white in the mask, press **S**. Saves to `settings.json`.
-3. **Draw zones.** First run of `app.py` with no `zones.json` opens the editor.
+3. **Draw zones.** First run of `app.py` with no `zones.json` opens the editor
+   on the live camera, so you can frame the plate and let focus settle first.
    Click around: (1) the whole plate, (2) the eye surface, (3) the lower-lid
-   pocket. Enter after each. Press **Z** any time to redraw (e.g. after a bump).
+   pocket. Enter after each (3+ points per zone). **F** freezes the picture if
+   you'd rather click on a still. Press **Z** any time to redraw (e.g. after a bump).
 4. **Run trials:** `python app.py --camera 1 --serial /dev/cu.usbserial-XXXX`
    - **SPACE** or the ESP32 button: new trial. Keep hands off while it takes
      the "before" picture (a second or so), then it says "Ready".
