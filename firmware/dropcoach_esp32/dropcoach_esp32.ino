@@ -1,0 +1,129 @@
+// DropCoach ESP32 firmware
+// Board: "ESP32 Dev Module". Library: ESP32Servo (Library Manager). Serial: 115200.
+//
+// Pin map (matches hardware-inventory.md):
+//   Servo (guide ring)  GPIO 13   orange=signal, red=VIN (5V), brown=GND
+//   Green LED  (hit)    GPIO 18   via 220 ohm
+//   Yellow LED (near/miss) GPIO 19 via 220 ohm
+//   Blue LED (guide in) GPIO 21   via 220 ohm
+//   Button (next trial) GPIO 4    other leg to GND (INPUT_PULLUP)
+//   Knob                GPIO 34   outer legs 3V3 / GND
+//
+// Laptop -> ESP32 (one command per line):
+//   READY | RESULT HIT | RESULT NEAR | RESULT MISS | GUIDE IN | GUIDE OUT | PING
+// ESP32 -> laptop:
+//   HELLO DROPCOACH | BTN NEXT | KNOB <0-4095> | PONG
+//
+// Test without the laptop app: open Serial Monitor (115200, "Newline"), type GUIDE IN.
+
+#include <ESP32Servo.h>
+
+const int PIN_SERVO = 13;
+const int PIN_GREEN = 18;
+const int PIN_YELLOW = 19;
+const int PIN_BLUE = 21;
+const int PIN_BUTTON = 4;
+const int PIN_KNOB = 34;
+
+// Adjust these two after mounting the guide ring.
+const int GUIDE_OUT_ANGLE = 10;   // ring swung away
+const int GUIDE_IN_ANGLE = 100;   // ring over the eye
+
+Servo guide;
+String rx;
+
+// Yellow blinks for a MISS, solid for a NEAR.
+bool yellowBlink = false;
+unsigned long lastBlink = 0;
+bool yellowState = false;
+
+// Button debounce
+int lastBtn = HIGH;
+unsigned long lastBtnChange = 0;
+bool btnHandled = false;
+
+// Knob reporting
+int lastKnob = -1000;
+unsigned long lastKnobRead = 0;
+
+void resultLeds(bool green, bool yellow, bool blink) {
+  digitalWrite(PIN_GREEN, green ? HIGH : LOW);
+  yellowBlink = blink;
+  yellowState = yellow;
+  digitalWrite(PIN_YELLOW, yellow ? HIGH : LOW);
+}
+
+void setGuide(bool in) {
+  guide.write(in ? GUIDE_IN_ANGLE : GUIDE_OUT_ANGLE);
+  digitalWrite(PIN_BLUE, in ? HIGH : LOW);
+}
+
+void handle(String cmd) {
+  cmd.trim();
+  cmd.toUpperCase();
+  if (cmd == "READY")            resultLeds(false, false, false);
+  else if (cmd == "RESULT HIT")  resultLeds(true, false, false);
+  else if (cmd == "RESULT NEAR") resultLeds(false, true, false);
+  else if (cmd == "RESULT MISS") resultLeds(false, true, true);
+  else if (cmd == "GUIDE IN")    setGuide(true);
+  else if (cmd == "GUIDE OUT")   setGuide(false);
+  else if (cmd == "PING")        Serial.println("PONG");
+}
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(PIN_GREEN, OUTPUT);
+  pinMode(PIN_YELLOW, OUTPUT);
+  pinMode(PIN_BLUE, OUTPUT);
+  pinMode(PIN_BUTTON, INPUT_PULLUP);
+  analogReadResolution(12);
+
+  ESP32PWM::allocateTimer(0);
+  guide.setPeriodHertz(50);
+  guide.attach(PIN_SERVO, 500, 2400);
+  setGuide(false);
+
+  // Startup self-test: each LED in turn, so you can see the wiring is right.
+  int leds[] = {PIN_GREEN, PIN_YELLOW, PIN_BLUE};
+  for (int i = 0; i < 3; i++) {
+    digitalWrite(leds[i], HIGH); delay(200); digitalWrite(leds[i], LOW);
+  }
+  Serial.println("HELLO DROPCOACH");
+}
+
+void loop() {
+  // Serial commands
+  while (Serial.available()) {
+    char c = Serial.read();
+    if (c == '\n' || c == '\r') {
+      if (rx.length()) handle(rx);
+      rx = "";
+    } else if (rx.length() < 64) {
+      rx += c;
+    }
+  }
+
+  unsigned long now = millis();
+
+  // Miss = blinking yellow
+  if (yellowBlink && now - lastBlink > 200) {
+    lastBlink = now;
+    yellowState = !yellowState;
+    digitalWrite(PIN_YELLOW, yellowState ? HIGH : LOW);
+  }
+
+  // Button: report once per press
+  int b = digitalRead(PIN_BUTTON);
+  if (b != lastBtn) { lastBtnChange = now; lastBtn = b; }
+  if (now - lastBtnChange > 30) {
+    if (b == LOW && !btnHandled) { Serial.println("BTN NEXT"); btnHandled = true; }
+    if (b == HIGH) btnHandled = false;
+  }
+
+  // Knob: report when it moves noticeably
+  if (now - lastKnobRead > 100) {
+    lastKnobRead = now;
+    int k = analogRead(PIN_KNOB);
+    if (abs(k - lastKnob) > 60) { lastKnob = k; Serial.print("KNOB "); Serial.println(k); }
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "dye_hsv_lo": [
+    95,
+    60,
+    40
+  ],
+  "dye_hsv_hi": [
+    135,
+    255,
+    255
+  ],
+  "diff_thresh": 28,
+  "min_blob_area": 40,
+  "multi_drop_ratio": 0.3,
+  "motion_pixel_thresh": 18,
+  "motion_thresh": 0.003,
+  "settle_frames": 12,
+  "arm_frames": 10,
+  "occlusion_frac": 0.02,
+  "extra_drop_window_frames": 240,
+  "stale_frames": 90,
+  "guide_deploy_after_misses": 2,
+  "guide_retract_after_hits": 2,
+  "frame_width": 1280,
+  "frame_height": 720
+}
