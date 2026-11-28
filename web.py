@@ -94,7 +94,7 @@ def create_app(sessions_root="sessions", profiles_path="profiles.json"):
         p = profile(name)
         st = user_stats(load_sessions(sessions_root), name)
         st["home_angle"] = p["users"][name]["home_angle"]
-        chart = {"labels": [when(s["started"]) for s in st["sessions"]],
+        chart = {"labels": [when(s["started"]).rsplit(" ", 1)[0] for s in st["sessions"]],  # date only
                  "hit": [s["hit_rate"] for s in st["sessions"]],
                  "misses": [s["misses"] for s in st["sessions"]],
                  "arm": [s["arm"] is not False for s in st["sessions"]]}

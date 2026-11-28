@@ -380,6 +380,9 @@ it holds at different heights above the face.
    hold still until "Aim calibrated."
 4. Practice drops: check HIT and MISS are detected and spoken; tune the dye range
    with `tune_color.py` and `min_blob_area` if needed.
+5. Run practice sessions per person (`--user NAME`, or pick them in the web app,
+   see README "Companion web app"), some with the arm and some without, so the
+   progress charts show real data alongside the labelled demo profile.
 
 ## Deferred
 

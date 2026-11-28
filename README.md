@@ -160,14 +160,45 @@ runs and just prints what it would send.
 ## What gets logged
 
 `sessions/<timestamp>/`:
+- `meta.json`: who used the rig (`--user`, or the person picked in the web app)
+  and whether the arm was connected.
 - `trials.jsonl`: one line per result (outcome, zone, drop position, number of
-  drops, errors, hint, whether the guide was in).
+  drops, errors, hint, whether the guide was in; face mode also logs the nearest
+  eye and the arm angle).
 - `trial_NNN.png`: annotated snapshot of each result (great for the pitch deck).
 - `summary.json`: hit rate overall, first vs second half, with vs without the
   guide, error counts, guide in/out events and an **aid recommendation**.
 
 Error types logged: `landed_on_eye_not_pocket`, `missed_eye`, `off_plate`,
 `multiple_drops`.
+
+## Companion web app (phone)
+
+```bash
+.venv/bin/python web.py
+```
+
+It prints an address like `http://192.168.1.23:8000`; open it on a phone on the
+same Wi-Fi ("Add to Home Screen" makes it look like an app).
+
+- **Who's using it?** Pick or add a person, then **Use the rig as ...**. The next
+  `app.py` start logs the session under that person (`app.py --user NAME` overrides).
+- **Progress:** hit rate and misses per session, first sessions vs recent, distance
+  from the aim target, each eye, with vs without the arm rest.
+- **Remembered arm position:** after each HIT the arm angle is saved; the person's
+  home angle is the median of their last 5 hits. Their next session parks the arm
+  there and treats it as on-target, instead of 132 for everyone.
+- **Reminders:** daily times per person. The laptop says "<Name>, it's time for
+  your eye drops." Only while `web.py` is running. A reminder counts as taken if a
+  session with a scored drop starts from 30 min before to 2 h after it.
+- **Family view:** everyone's last drop, today's reminders (taken / missed) and
+  recent hit rate.
+- **Demo data:** `.venv/bin/python seed_demo.py` adds a "Demo" profile with 8
+  sessions showing improvement. It is always badged **demo data**; re-running
+  replaces only the demo sessions.
+
+Profiles live in `profiles.json` (git-ignored, next to `sessions/`). There is no
+password, so use it on a home network only.
 
 ## Tuning (`settings.json`)
 
@@ -221,6 +252,10 @@ by eye for each, and compare with `trials.jsonl`.
 | `zones.py` | Polygon zones, click-to-draw editor, coaching hints |
 | `coach.py` | Guide in/out logic, spoken feedback, session summary + aid recommendation |
 | `hardware.py` | ESP32 serial link, text-to-speech |
+| `web.py`, `templates/` | Companion web app: profiles, progress, reminders, family view |
+| `history.py` | Progress stats and reminder status from `sessions/` |
+| `profiles.py` | Household profiles and the learned arm home angle (`profiles.json`) |
+| `seed_demo.py` | Labelled demo sessions for the web app |
 | `tune_color.py` | Dye colour tuner |
 | `list_cameras.py` | Shows which camera number is which |
 | `camera.py` | Opens camera / phone URL / video file (DirectShow on Windows) |
