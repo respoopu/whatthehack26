@@ -57,3 +57,37 @@ def test_valid_name():
     assert valid_name("Alex") and valid_name("Mary-Jane O'Neil")
     for bad in ("", "   ", "a/b", "<b>", "a" * 31, None):
         assert not valid_name(bad)
+
+
+def test_unreadable_file_is_backed_up_not_wiped(tmp_path):
+    p = tmp_path / "profiles.json"
+    broken = '{"users": {"Alex": {"reminders": ["08:00"], "home_angle": 141}},}'  # trailing comma
+    p.write_text(broken)
+    add_user(str(p), "Sam")
+    assert (tmp_path / "profiles.json.bad").read_text() == broken  # the household can be recovered
+
+
+def test_concurrent_saves_never_fail_or_corrupt(tmp_path):
+    import threading
+    p, errors = str(tmp_path / "profiles.json"), []
+
+    def writer(name):
+        try:
+            for i in range(150):
+                set_reminders(p, name, [f"{i % 24:02d}:00"])
+        except Exception as e:  # noqa: BLE001
+            errors.append(e)
+
+    ts = [threading.Thread(target=writer, args=(n,)) for n in ("Alex", "Sam", "Kim")]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert errors == []
+    json.loads((tmp_path / "profiles.json").read_text())
+    assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_hand_edited_bad_values_are_dropped(tmp_path):
+    p = tmp_path / "profiles.json"
+    p.write_text('{"users": {"A": {"reminders": ["8am", "24:00", "08:00"], "home_angle": NaN, '
+                 '"hit_angles": [Infinity, 130]}}}')
+    assert load_profiles(str(p))["users"]["A"] == {"reminders": ["08:00"], "home_angle": None, "hit_angles": [130]}

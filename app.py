@@ -286,11 +286,12 @@ class App:
             print(f"[user] '{user}' is not a valid name (letters, digits, space, - and ' only); using Guest")
             user = "Guest"
         user = user.strip()
-        try:
-            home = home_angle(add_user(path, user), user)
-        except OSError as e:
-            print(f"[user] could not write {path} ({e}); the arm home angle won't be learned")
-            home = None
+        home = None
+        if user != "Guest":  # Guest is shared by everyone (e.g. demo visitors): always arm_center
+            try:
+                home = home_angle(add_user(path, user), user)
+            except OSError as e:
+                print(f"[user] could not write {path} ({e}); the arm home angle won't be learned")
         print(f"[user] {user} (arm home {home if home is not None else self.s['arm_center']})")
         return user, home
 
@@ -311,7 +312,8 @@ class App:
         self.voice.say(speech)
         self.coach.record(r)
         self.session.write("result", r, self.render(frame, debug=False))
-        if r.outcome == "hit" and r.arm_angle is not None:
+        # Learn only with a real arm connected (otherwise the angle was never applied), and not for Guest.
+        if r.outcome == "hit" and r.arm_angle is not None and self.args.serial and self.user != "Guest":
             try:
                 home = record_hit_angle(self.args.profiles, self.user, r.arm_angle,
                                         self.s["arm_min"], self.s["arm_max"])

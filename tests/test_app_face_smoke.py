@@ -93,10 +93,10 @@ def test_session_tagged_with_user_and_home_learned(tmp_path, monkeypatch, stub_g
     monkeypatch.setattr(app_mod, "SerialLink", FakeLink)
     _hit_video()
     stub_gui.update({2: ord(" ")})
-    app_mod.main(["--camera", "v.avi", "--no-audio", "--user", "Alex"])
+    app_mod.main(["--camera", "v.avi", "--no-audio", "--user", "Alex", "--serial", "FAKE"])
     sess = next((tmp_path / "sessions").iterdir())
     meta = json.load(open(sess / "meta.json"))
-    assert meta["user"] == "Alex" and meta["arm"] is False and meta["demo"] is False
+    assert meta["user"] == "Alex" and meta["arm"] is True and meta["demo"] is False
     (r,) = [json.loads(x) for x in open(sess / "trials.jsonl") if '"result"' in x]
     assert r["eye"] == "eye_l" and r["arm_angle"] == 90
     assert load_profiles("profiles.json")["users"]["Alex"]["hit_angles"] == [90]
@@ -113,3 +113,17 @@ def test_active_profile_used_and_home_parks_arm(tmp_path, monkeypatch, stub_gui)
     sess = next((tmp_path / "sessions").iterdir())
     assert json.load(open(sess / "meta.json"))["user"] == "Sam"
     assert FakeLink.sent[0] == "ARM 120"
+
+
+@pytest.mark.parametrize("args", [["--user", "Alex"], ["--serial", "FAKE"]])
+def test_no_learning_without_arm_or_as_guest(tmp_path, monkeypatch, stub_gui, args):
+    # No arm connected: the angle is only what would have been sent. Guest: shared by strangers.
+    from profiles import load_profiles
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(app_mod, "FaceTracker", FakeTracker)
+    monkeypatch.setattr(app_mod, "SerialLink", FakeLink)
+    _hit_video()
+    stub_gui.update({2: ord(" ")})
+    app_mod.main(["--camera", "v.avi", "--no-audio"] + args)
+    users = load_profiles("profiles.json")["users"]
+    assert "Guest" not in users and all(u["hit_angles"] == [] for u in users.values())

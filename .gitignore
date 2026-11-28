@@ -6,4 +6,5 @@ zones.json
 models/
 aim.json
 profiles.json
-profiles.json.tmp
+profiles.json.bad
+.profiles-*.tmp
