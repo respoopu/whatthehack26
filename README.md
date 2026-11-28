@@ -126,7 +126,7 @@ Live sources auto-retry for ~10 s if frames drop, so a Wi-Fi hiccup won't end th
    picture, **D** shows debug masks, **Q** quits and writes the summary.
 
 If the arm moves the wrong way set `arm_invert`; if left/right is spoken the
-wrong way round set `side_invert`; tune `arm_gain` / `arm_ema` if it's jumpy or slow.
+wrong way round set `side_invert`; tune `arm_gain` if it moves too far or not far enough, and `arm_update_s` (default: one move every 2 s) if it feels too twitchy or too slow.
 
 ## Run order (manual mode, `--manual-zones`)
 

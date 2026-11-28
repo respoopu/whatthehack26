@@ -10,36 +10,60 @@ def err(up=0.0, side=0.0, on=False):
     return AimError(0, up, side, on, (0.0, 0.0))
 
 
-def test_on_target_drives_to_center_and_off_target_moves():
+def feed(c, ups, t0=0.0, fps=30):
+    """Feed up-errors at fps; returns [(time, angle)] for every angle sent."""
+    out = []
+    for i, up in enumerate(ups):
+        t = t0 + i / fps
+        a = c.update(None if up is None else err(up=up), t)
+        if a is not None:
+            out.append((t, a))
+    return out
+
+
+def test_moves_at_most_once_per_update_period():
+    # 6 s of steady off-target aim at 30 fps: a few big moves, never closer than 2 s apart.
     c = AimController(S)
-    sent = [c.update(err(up=2.0), t * 0.2) for t in range(30)]
-    assert max(a for a in sent if a is not None) <= 150 and c.angle > 110
-    for t in range(30, 80):
-        c.update(err(on=True), t * 0.2)
-    assert abs(c.angle - 90) < 2
+    sent = feed(c, [2.0] * 180)
+    times = [t for t, _ in sent]
+    assert 1 <= len(sent) <= 3
+    assert all(b - a >= S["arm_update_s"] - 1e-9 for a, b in zip(times, times[1:]))
+    assert times[0] >= S["arm_update_s"] - 1e-9  # watches a full period before the first move
+
+
+def test_one_big_step_to_the_window_median():
+    # Noisy aim around up=2.0 iris: one move straight to centre + gain * (2.0 - deadband).
+    c = AimController(S)
+    noisy = [1.5, 2.5, 2.0, 1.8, 2.2] * 12  # 2 s
+    sent = feed(c, noisy + [2.0])
+    assert sent == [(sent[0][0], round(90 + 15.0 * (2.0 - 0.5)))]
+    assert c.angle == sent[0][1]
+
+
+def test_jitter_inside_min_step_never_moves():
+    c = AimController(S)
+    assert feed(c, [0.62, 0.58] * 300) == []  # 20 s of +-0.6 degree wobble
 
 
 def test_clamp_invert_and_hold_on_loss():
     c = AimController(dict(S, arm_invert=True))
-    for t in range(60):
-        c.update(err(up=50.0), t * 0.2)
-    assert c.angle >= 30 and round(c.angle) == 30
-    before = c.angle
-    assert c.update(None, 100.0) is None and c.angle == before
+    sent = feed(c, [50.0] * 70)
+    assert [a for _, a in sent] == [30]
+    assert feed(c, [None] * 120, t0=10.0) == [] and c.angle == 30  # no face: arm holds still
 
 
-def test_rate_limit_and_min_step():
+def test_returns_to_centre_when_back_on_target():
     c = AimController(S)
-    sends = [c.update(err(up=3.0), i / 30) for i in range(30)]  # 1 s at 30 fps
-    assert sum(a is not None for a in sends) <= 10
-    c2 = AimController(S)
-    assert all(c2.update(err(up=0.05), i) is None for i in range(20))  # < 2 degree change: never sent
+    feed(c, [2.0] * 70)
+    sent = feed(c, [0.0] * 70, t0=3.0)
+    assert sent[-1][1] == 90
 
 
 def test_park():
     c = AimController(S)
-    c.update(err(up=3.0), 0)
+    feed(c, [3.0] * 70)
     assert c.park() == 90 and c.angle == 90
+    assert feed(c, [3.0] * 30, t0=10.0) == []  # parking restarts the 2 s watch
 
 
 def test_side_cue_debounce_and_cooldown():
@@ -96,11 +120,6 @@ def test_face_lost_said_once_per_loss():
 def test_arm_target_continuous_at_lid_edge():
     # Aim hovering on the lid line must not flip the arm between centre and a 10-degree offset.
     a, b = AimController(S), AimController(S)
-    for t in range(80):
-        a.update(err(up=0.55, on=True), t * 0.2)
-        b.update(err(up=0.55, on=False), t * 0.2)
-    assert abs(a.angle - b.angle) < 1.0
-    c = AimController(S)
-    for t in range(80):
-        c.update(err(up=0.3, on=False), t * 0.2)
-    assert abs(c.angle - 90) < 1.0  # inside the deadband
+    feed(a, [0.55] * 70)
+    feed(b, [0.45] * 70)
+    assert abs(a.angle - b.angle) < 1.5

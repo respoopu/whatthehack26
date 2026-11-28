@@ -22,5 +22,9 @@
   "guide_deploy_after_misses": 2,
   "guide_retract_after_hits": 2,
   "frame_width": 1280,
-  "frame_height": 720
+  "frame_height": 720,
+  "arm_center": 132,
+  "arm_min": 65,
+  "arm_max": 180,
+  "side_invert": true
 }

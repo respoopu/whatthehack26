@@ -67,11 +67,11 @@ DEFAULTS = {
     "arm_deadband": 0.5,
     # Flip if the arm moves the wrong way.
     "arm_invert": False,
-    # Only send a new angle when it changed by this many degrees, at most arm_max_hz times a second.
-    "arm_min_step": 2,
-    "arm_max_hz": 10,
-    # Smoothing (0-1): higher follows the aim faster but twitches more.
-    "arm_ema": 0.3,
+    # The arm watches the aim for arm_update_s seconds, then makes one move to the
+    # median aim of that window, skipped if it is under arm_min_step degrees.
+    # Shorter = more responsive, longer = calmer.
+    "arm_update_s": 2.0,
+    "arm_min_step": 3,
     # Say "move left/right" when the side error exceeds side_tol (iris diameters)
     # for side_frames frames in a row. Flip side_invert if the direction sounds wrong.
     "side_tol": 1.0,

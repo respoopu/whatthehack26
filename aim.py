@@ -8,7 +8,12 @@ FACE_LOST = "I can't see the face. Hold the phone a little higher."
 
 
 class AimController:
-    """Arm servo angle from the up/down aim error: smoothed, clamped, rate-limited."""
+    """Arm servo angle from the up/down aim error.
+
+    Calm on purpose: it watches the aim for arm_update_s seconds, then makes one move
+    to where the median aim over that window says the arm should be (skipped if under
+    arm_min_step degrees). The firmware slews that move slowly, so the person sees a
+    few deliberate steps instead of constant twitching."""
 
     def __init__(self, settings):
         self.s = settings
@@ -17,27 +22,39 @@ class AimController:
     def park(self):
         self.angle = float(self.s["arm_center"])
         self.last_sent = int(self.s["arm_center"])
-        self.last_send_t = -math.inf
+        self.ups = []
+        self.window_start = None
         return self.last_sent
+
+    def target_for(self, up):
+        # Continuous deadband: no correction within arm_deadband of the eye centre, then a
+        # ramp. (Snapping to centre whenever the aim is inside the lid made the arm jump
+        # ~10 degrees each time the aim crossed the lid line.)
+        s = self.s
+        sign = -1 if s["arm_invert"] else 1
+        excess = max(0.0, abs(up) - s["arm_deadband"])
+        target = s["arm_center"] + sign * s["arm_gain"] * math.copysign(excess, up)
+        return min(max(target, s["arm_min"]), s["arm_max"])
 
     def update(self, err, now):
         """Returns the angle to send, or None. With no face (err None) the arm holds still."""
         if err is None:
             return None
-        s = self.s
-        # Continuous deadband: no correction within arm_deadband of the eye centre, then a
-        # ramp. (Snapping to centre whenever the aim is inside the lid made the arm jump
-        # ~10 degrees each time the aim crossed the lid line.)
-        sign = -1 if s["arm_invert"] else 1
-        excess = max(0.0, abs(err.up) - s["arm_deadband"])
-        target = s["arm_center"] + sign * s["arm_gain"] * math.copysign(excess, err.up)
-        target = min(max(target, s["arm_min"]), s["arm_max"])
-        self.angle += s["arm_ema"] * (target - self.angle)
-        a = int(round(self.angle))
-        if abs(a - self.last_sent) >= s["arm_min_step"] and now - self.last_send_t >= 1.0 / s["arm_max_hz"]:
-            self.last_sent, self.last_send_t = a, now
-            return a
-        return None
+        if self.window_start is None:
+            self.window_start = now
+        self.ups.append(err.up)
+        if now - self.window_start < self.s["arm_update_s"]:
+            return None
+        ups = sorted(self.ups)
+        mid = len(ups) // 2
+        median = ups[mid] if len(ups) % 2 else (ups[mid - 1] + ups[mid]) / 2
+        self.ups, self.window_start = [], now
+        a = int(round(self.target_for(median)))
+        if abs(a - self.last_sent) < self.s["arm_min_step"]:
+            return None
+        self.angle = float(a)
+        self.last_sent = a
+        return a
 
 
 class AimVoice:
