@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% block title %}{{ name }} · DropCoach{% endblock %}
+{% block head %}<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>{% endblock %}
+{% block body %}
+<div class="row" style="justify-content:space-between">
+  <h1>{{ name }} {% if st.demo %}<span class="badge">demo data</span>{% endif %}</h1>
+  <a class="btn ghost small" href="{{ url_for('reminders', name=name) }}">Reminders</a>
+</div>
+
+<form class="card" method="post" action="{{ url_for('use', name=name) }}">
+  {% if using or active == name %}
+    <p><strong>Next rig session: {{ name }}.</strong> Start the rig on the laptop as usual.</p>
+  {% else %}
+    <button class="btn" type="submit" style="width:100%">Use the rig as {{ name }}</button>
+  {% endif %}
+</form>
+
+{% if not st.sessions %}
+  <div class="card"><p class="muted">No drops recorded yet. Results appear here after the first session on the rig.</p></div>
+{% else %}
+<div class="stats">
+  <div class="card">
+    <h2>Hit rate</h2>
+    {% if st.first %}
+      <div class="big">{{ st.first.hit_rate|pct }} → {{ st.recent.hit_rate|pct }}</div>
+      <div class="muted">first sessions → recent</div>
+    {% else %}
+      <div class="big">{{ st.sessions[-1].hit_rate|pct }}</div><div class="muted">last session</div>
+    {% endif %}
+  </div>
+  <div class="card">
+    <h2>Misses per session</h2>
+    {% if st.first %}
+      <div class="big">{{ st.first.misses_per_session }} → {{ st.recent.misses_per_session }}</div>
+      <div class="muted">first sessions → recent</div>
+    {% else %}
+      <div class="big">{{ st.sessions[-1].misses }}</div><div class="muted">last session</div>
+    {% endif %}
+  </div>
+  {% if st.first and st.first.avg_dist is not none and st.recent.avg_dist is not none %}
+  <div class="card">
+    <h2>Distance from target</h2>
+    <div class="big">{{ st.first.avg_dist }} → {{ st.recent.avg_dist }}</div>
+    <div class="muted">iris widths from the lower half of the eye</div>
+  </div>
+  {% endif %}
+  <div class="card">
+    <h2>Each eye</h2>
+    <div>Left {{ st.eyes.eye_l|pct }} · Right {{ st.eyes.eye_r|pct }}</div>
+    <h2 style="margin-top:12px">Arm home</h2>
+    <div>{{ st.home_angle ~ '°' if st.home_angle is not none else 'not learned yet' }}</div>
+  </div>
+  {% if st.with_arm is not none and st.without_arm is not none %}
+  <div class="card">
+    <h2>With the arm rest</h2>
+    <div class="big">{{ st.with_arm|pct }}</div>
+    <div class="muted">vs {{ st.without_arm|pct }} without</div>
+  </div>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>Hit rate per session</h2>
+  <canvas id="hit" height="200"></canvas>
+  <p class="muted">Hollow points: sessions without the arm rest.</p>
+</div>
+<div class="card">
+  <h2>Misses per session</h2>
+  <canvas id="miss" height="160"></canvas>
+</div>
+
+<div class="card">
+  <h2>Sessions</h2>
+  <table>
+    {% for s in st.sessions|reverse %}
+      <tr class="{{ '' if s.arm is not false else 'noarm' }}">
+        <td>{{ s.started|when }}</td><td>{{ s.hits }}/{{ s.n }} hits</td>
+        <td>{{ 'arm on' if s.arm else ('no arm' if s.arm is false else '') }}</td>
+      </tr>
+    {% endfor %}
+  </table>
+</div>
+
+<script>
+  const d = {{ chart|tojson }};
+  if (window.Chart) {
+    const css = getComputedStyle(document.documentElement);
+    const accent = css.getPropertyValue('--accent').trim(), muted = css.getPropertyValue('--muted').trim();
+    const card = css.getPropertyValue('--card').trim();
+    Chart.defaults.color = muted;
+    new Chart(document.getElementById('hit'), {
+      type: 'line',
+      data: { labels: d.labels, datasets: [{ data: d.hit.map(v => v === null ? null : Math.round(v * 100)),
+        borderColor: accent, pointBorderColor: accent, pointRadius: 5, pointBorderWidth: 2,
+        pointBackgroundColor: d.arm.map(a => a ? accent : card), tension: 0.3 }] },
+      options: { plugins: { legend: { display: false } },
+                 scales: { y: { min: 0, max: 100, ticks: { callback: v => v + '%' } }, x: { ticks: { maxRotation: 0, autoSkip: true } } } }
+    });
+    new Chart(document.getElementById('miss'), {
+      type: 'bar',
+      data: { labels: d.labels, datasets: [{ data: d.misses, backgroundColor: muted, borderRadius: 4 }] },
+      options: { plugins: { legend: { display: false } },
+                 scales: { y: { beginAtZero: true, ticks: { precision: 0 } }, x: { ticks: { maxRotation: 0, autoSkip: true } } } }
+    });
+  }
+</script>
+{% endif %}
+{% endblock %}

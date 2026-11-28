@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Who's using it?</h1>
+<p class="muted">Pick your name to see your progress and set reminders.</p>
+<div class="card">
+  {% for u in users %}
+    <p><a class="btn {% if u != active %}ghost{% endif %}" style="width:100%" href="{{ url_for('user', name=u) }}">{{ u }}</a></p>
+  {% else %}
+    <p class="muted">No one yet. Add the first person below.</p>
+  {% endfor %}
+</div>
+<form class="card" method="post" action="{{ url_for('users') }}">
+  <h2>Add a person</h2>
+  <div class="row">
+    <input class="grow" type="text" name="name" maxlength="30" placeholder="Name" required>
+    <button class="btn" type="submit">Add</button>
+  </div>
+  {% if error %}<p class="error">{{ error }}</p>{% endif %}
+</form>
+{% endblock %}

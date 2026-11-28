@@ -1,0 +1,107 @@
+"""Companion web app: pages render, profiles change, reminders are spoken once."""
+import json
+from datetime import datetime
+
+import pytest
+
+from history import load_sessions
+from profiles import add_user, load_profiles, set_reminders
+from web import check_reminders, create_app
+
+
+@pytest.fixture
+def env(tmp_path):
+    sessions, profiles = tmp_path / "sessions", str(tmp_path / "profiles.json")
+    sessions.mkdir()
+    app = create_app(str(sessions), profiles)
+    app.config["TESTING"] = True
+    return app.test_client(), sessions, profiles
+
+
+def session(root, name, user, started, outcomes, demo=False, arm=True):
+    d = root / name
+    d.mkdir()
+    (d / "meta.json").write_text(json.dumps({"user": user, "arm": arm, "started": started, "demo": demo}))
+    (d / "trials.jsonl").write_text("".join(
+        json.dumps({"event": "result", "outcome": o, "t": started + i, "err_up": 0.2, "err_side": 0.1,
+                    "eye": "eye_l"}) + "\n" for i, o in enumerate(outcomes)))
+
+
+def today(h, m):
+    d = datetime.now()
+    return datetime(d.year, d.month, d.day, h, m).timestamp()
+
+
+def test_pages_render_with_no_data(env):
+    c, _, _ = env
+    assert c.get("/").status_code == 200
+    assert c.get("/family").status_code == 200
+
+
+def test_add_user_and_dashboard(env):
+    c, _, profiles = env
+    r = c.post("/users", data={"name": " Mary Jane "})
+    assert r.status_code == 302 and r.headers["Location"].endswith("/u/Mary%20Jane")
+    page = c.get("/u/Mary%20Jane")
+    assert page.status_code == 200 and b"Mary Jane" in page.data
+    assert c.post("/users", data={"name": "<b>x"}).status_code == 400
+    assert c.get("/u/Nobody").status_code == 404
+    assert "Mary Jane" in load_profiles(profiles)["users"]
+
+
+def test_use_sets_active(env):
+    c, _, profiles = env
+    add_user(profiles, "Alex")
+    r = c.post("/u/Alex/use")
+    assert r.status_code == 302 and load_profiles(profiles)["active"] == "Alex"
+    assert c.post("/u/Nobody/use").status_code == 404
+
+
+def test_reminders_add_remove(env):
+    c, _, profiles = env
+    add_user(profiles, "Alex")
+    c.post("/u/Alex/reminders", data={"add": "08:00"})
+    c.post("/u/Alex/reminders", data={"add": "20:00"})
+    c.post("/u/Alex/reminders", data={"remove": "08:00"})
+    assert load_profiles(profiles)["users"]["Alex"]["reminders"] == ["20:00"]
+    assert b"20:00" in c.get("/u/Alex/reminders").data
+
+
+def test_dashboard_shows_stats_and_demo_badge(env):
+    c, sessions, profiles = env
+    add_user(profiles, "Demo")
+    session(sessions, "demo_1", "Demo", 1e9, ["hit", "miss", "hit", "miss"], demo=True)
+    page = c.get("/u/Demo").data
+    assert b"demo data" in page and b"50%" in page
+    add_user(profiles, "Alex")
+    session(sessions, "real", "Alex", 1.1e9, ["hit"])
+    assert b"demo data" not in c.get("/u/Alex").data
+
+
+def test_family_shows_taken_and_missed(env):
+    c, sessions, profiles = env
+    set_reminders(profiles, "Alex", ["00:00", "23:59"])
+    session(sessions, "s", "Alex", today(0, 5), ["hit"])
+    page = c.get("/family").data
+    assert b"Alex" in page and b"taken" in page
+    set_reminders(profiles, "Sam", ["00:00"])
+    if datetime.now().hour >= 3:  # 00:00 + 2 h has passed
+        assert b"missed" in c.get("/family").data
+
+
+def test_check_reminders_once_and_not_stale(tmp_path):
+    p = str(tmp_path / "profiles.json")
+    set_reminders(p, "Alex", ["08:00"])
+    prof, said = load_profiles(p), []
+    day = datetime(2026, 11, 29)
+    at = lambda h, m, s=0: day.replace(hour=h, minute=m, second=s).timestamp()  # noqa: E731
+    spoken = set()
+    assert check_reminders(prof, [], at(8, 0, 30), spoken, said.append) == ["Alex, it's time for your eye drops."]
+    assert check_reminders(prof, [], at(8, 1), spoken, said.append) == []
+    assert said == ["Alex, it's time for your eye drops."]
+    assert check_reminders(prof, [], at(8, 15), set(), said.append) == []  # server started late: stay quiet
+    (tmp_path / "s" / "x").mkdir(parents=True)
+    (tmp_path / "s" / "x" / "meta.json").write_text(json.dumps({"user": "Alex", "started": at(7, 50)}))
+    (tmp_path / "s" / "x" / "trials.jsonl").write_text(json.dumps({"event": "result", "outcome": "hit", "t": 1}) + "\n")
+    taken = load_sessions(str(tmp_path / "s"))
+    assert check_reminders(prof, taken, at(8, 0, 30), set(), said.append) == []

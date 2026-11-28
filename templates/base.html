@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="DropCoach">
+<title>{% block title %}DropCoach{% endblock %}</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --ink: #1c2330; --muted: #6b7280; --line: #e5e7eb;
+    --accent: #0f766e; --accent-ink: #ffffff; --good: #15803d; --bad: #b91c1c; --warn: #b45309;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #111418; --card: #1b2027; --ink: #e8eaed; --muted: #9aa3ad; --line: #2c333c;
+            --accent: #2dd4bf; --accent-ink: #0b1514; --good: #4ade80; --bad: #f87171; --warn: #fbbf24; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 640px; margin: 0 auto; padding: 16px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+  header a { color: var(--accent); text-decoration: none; font-weight: 600; }
+  h1 { font-size: 1.5rem; margin: 0; }
+  h2 { font-size: 1rem; margin: 0 0 8px; color: var(--muted); font-weight: 600; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 12px; }
+  .btn { display: inline-block; border: 0; border-radius: 12px; padding: 14px 18px; font: inherit; font-weight: 600;
+         background: var(--accent); color: var(--accent-ink); text-decoration: none; cursor: pointer; min-height: 48px; }
+  .btn.ghost { background: transparent; color: var(--accent); border: 1px solid var(--line); }
+  .btn.small { padding: 8px 12px; min-height: 36px; }
+  input[type=text], input[type=time] { font: inherit; padding: 12px; border-radius: 10px; border: 1px solid var(--line);
+         background: var(--bg); color: var(--ink); min-height: 48px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .grow { flex: 1; min-width: 0; }
+  .muted { color: var(--muted); }
+  .badge { display: inline-block; font-size: .75rem; font-weight: 700; padding: 3px 8px; border-radius: 999px;
+           background: var(--warn); color: var(--card); vertical-align: middle; }
+  .big { font-size: 2rem; font-weight: 700; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
+  .taken { color: var(--good); font-weight: 600; }
+  .missed { color: var(--bad); font-weight: 700; }
+  .due { color: var(--warn); font-weight: 700; }
+  .upcoming { color: var(--muted); }
+  .error { color: var(--bad); }
+  table { width: 100%; border-collapse: collapse; }
+  td { padding: 8px 4px; border-top: 1px solid var(--line); }
+  .noarm td { color: var(--muted); }
+  canvas { max-width: 100%; }
+</style>
+{% block head %}{% endblock %}
+</head>
+<body>
+<main>
+  <header>
+    <a href="{{ url_for('home') }}">DropCoach</a>
+    <a href="{{ url_for('family') }}">Family view</a>
+  </header>
+  {% block body %}{% endblock %}
+</main>
+</body>
+</html>

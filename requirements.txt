@@ -2,4 +2,5 @@ opencv-contrib-python>=4.8  # mediapipe needs the contrib build; don't also inst
 mediapipe>=1.2
 numpy>=1.24
 pyserial>=3.5
+flask>=3.0  # companion web app (web.py)
 pytest>=7  # only for running tests
