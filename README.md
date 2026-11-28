@@ -6,7 +6,7 @@ works out where a drop would land right now, and:
 
 - moves the arm-rest servo to correct the **up/down** aim (towards forehead/chin),
 - says "move a little left/right" for sideways error,
-- after a squeeze, finds the blue drop on the print and says **HIT** (anywhere in
+- after a squeeze, finds the green drop on the print and says **HIT** (anywhere in
   an eye) or **MISS**, with a hint, and lights the ESP32 LEDs.
 
 **Manual mode (`--manual-zones`).** The original setup: a fixed camera over a
@@ -72,7 +72,8 @@ green, yellow and blue LEDs flash once each. Test in Serial Monitor (115200,
 - **Camera at 30-45 degrees from the side**, on a fixed stand, so the hand and
   bottle don't hide the plate from above. Tape the stand and the plate down.
 - **Soft, even light from one side**, no direct lamp glare on the wet surface.
-- **Dye: strong blue food colouring.** Print the iris brown or grey, never blue.
+- **Dye: strong green food colouring.** Nothing green on the target: print the
+  iris brown or grey, never green or hazel-green.
 - **Lock exposure/white balance** if your camera app allows it (DroidCam, iPhone
   Continuity Camera). Auto-exposure changes after the "before" picture cause
   false changes.
@@ -108,7 +109,7 @@ Live sources auto-retry for ~10 s if frames drop, so a Wi-Fi hiccup won't end th
 1. **Rig:** fix the bottle to the phone so the nozzle sits at an **edge** of the
    picture, not over the face (if it shows, cut that edge off with `image_trim`
    in `settings.json`, e.g. `[0, 120, 0, 0]` trims 120 px off the bottom).
-2. **Print** a life-size face photo with **no blue in it** (brown/dark eyes) and
+2. **Print** a life-size face photo with **no green in it** (brown/dark eyes) and
    lay it flat, face up. Glossy or laminated paper wipes clean.
    Keep the face roughly upright in the phone's picture, and hold the rig still
    after squeezing until the result (calibration uses where the drop is then).
@@ -116,7 +117,7 @@ Live sources auto-retry for ~10 s if frames drop, so a Wi-Fi hiccup won't end th
    rig 15-30 cm above the print so the whole face is in view. Eye and face
    outlines follow the print; the crosshair is where a drop would land.
 4. **Calibrate once:** press **C**, then **SPACE**, hold steady until "Ready",
-   give one blue drop. The crosshair now sits where drops land (saved to
+   give one green drop. The crosshair now sits where drops land (saved to
    `aim.json`). Redo it if you re-mount the bottle.
 5. **Aim:** move the rig over the print. The arm servo follows up/down error and
    centres when the crosshair is on an eye; sideways error is spoken.

@@ -4,9 +4,10 @@ import os
 
 DEFAULTS = {
     # Dye colour range in OpenCV HSV (H 0-179, S 0-255, V 0-255).
-    # Default suits blue food colouring. Tune with tune_color.py.
-    "dye_hsv_lo": [95, 60, 40],
-    "dye_hsv_hi": [135, 255, 255],
+    # Default suits green food colouring (hue 40-85; skin and brown irises sit
+    # around hue 0-25, so they never count). Tune with tune_color.py.
+    "dye_hsv_lo": [40, 70, 40],
+    "dye_hsv_hi": [85, 255, 255],
 
     # A pixel counts as "changed" if it differs from the reference frame by more
     # than this (0-255, largest of the B/G/R differences, after a light blur).

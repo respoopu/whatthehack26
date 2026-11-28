@@ -23,7 +23,7 @@ POCKET_PT = (640, 440)
 IRIS_PT = (640, 330)
 CHEEK_PT = (640, 550)
 
-BLUE_DYE = (190, 120, 40)  # BGR, saturated blue
+DYE = (50, 150, 20)  # BGR, green food colouring (OpenCV hue ~67)
 SKIN = (140, 170, 215)
 
 
@@ -47,7 +47,7 @@ def noisy(img, rng, sigma=3.0):
     return np.clip(img.astype(np.float32) + n, 0, 255).astype(np.uint8)
 
 
-def add_drop(img, pt, r=11, color=BLUE_DYE):
+def add_drop(img, pt, r=11, color=DYE):
     out = img.copy()
     cv2.circle(out, pt, r, color, -1, cv2.LINE_AA)
     return out

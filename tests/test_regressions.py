@@ -44,8 +44,8 @@ def test_m_key_while_arming_does_not_crash():
 def test_wiping_before_space_is_not_an_extra_drop():
     b = synth.base()
     smear = b.copy()
-    cv2.line(smear, (560, 440), (620, 445), synth.BLUE_DYE, 6)
-    cv2.line(smear, (650, 450), (720, 445), synth.BLUE_DYE, 6)
+    cv2.line(smear, (560, 440), (620, 445), synth.DYE, 6)
+    cv2.line(smear, (650, 450), (720, 445), synth.DYE, 6)
     r, ev = hit_then([synth.add_hand(b, 600, 420)] * 10 + [smear] * 30)
     assert ev == [] and "multiple_drops" not in r.result.errors
 
