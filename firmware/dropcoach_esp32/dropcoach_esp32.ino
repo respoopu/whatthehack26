@@ -1,5 +1,8 @@
 // DropCoach ESP32 firmware
-// Board: "ESP32 Dev Module". Library: ESP32Servo (Library Manager). Serial: 115200.
+// Board: "ESP32S3 Dev Module" (our board is an ESP32-S3; plug into its UART port).
+// Library: ESP32Servo (Library Manager). Serial: 115200.
+// Upload: arduino-cli compile --upload -p <port> --fqbn esp32:esp32:esp32s3 firmware/dropcoach_esp32
+//   (esp32 core 3.3.x; core 4.0.0 breaks ESP32Servo 3.2.1)
 //
 // Pin map (matches hardware-inventory.md):
 //   Servo (arm rest / guide ring) GPIO 13   orange=signal, red=VIN (5V), brown=GND
@@ -11,7 +14,12 @@
 //
 // Laptop -> ESP32 (one command per line):
 //   READY | RESULT HIT | RESULT NEAR | RESULT MISS | GUIDE IN | GUIDE OUT | PING
-//   ARM <30-150>   face mode: move the arm-rest servo to this angle (clamped; 90 = centre)
+//   ARM <65-180>   face mode: move the arm-rest servo to this angle (clamped; 132 = centre on our rig)
+//   SERVO OFF      let the servo go limp (until the next ARM / GUIDE command)
+//
+// The servo is NOT driven at power-up. The first ARM/GUIDE command jumps straight to
+// its angle (a hobby servo has no position feedback); after that it moves at
+// SLEW_DEG_PER_S so a glued-on arm rest never gets slammed.
 // ESP32 -> laptop:
 //   HELLO DROPCOACH | BTN NEXT | KNOB <0-4095> | PONG
 //
@@ -32,11 +40,16 @@ const int GUIDE_OUT_ANGLE = 10;   // ring swung away
 const int GUIDE_IN_ANGLE = 100;   // ring over the eye
 
 // Face mode arm limits (keep in sync with arm_min / arm_max / arm_center in settings.py).
-const int ARM_MIN = 30;
-const int ARM_MAX = 150;
-const int ARM_CENTER = 90;
+const int ARM_MIN = 65;
+const int ARM_MAX = 180;
+const int ARM_CENTER = 132;
+const float SLEW_DEG_PER_S = 60.0;
 
 Servo guide;
+bool servoOn = false;
+float servoPos = ARM_CENTER;   // where we last told the servo to be
+int servoTarget = ARM_CENTER;
+unsigned long lastSlew = 0;
 String rx;
 
 // Yellow blinks for a MISS, solid for a NEAR.
@@ -60,8 +73,23 @@ void resultLeds(bool green, bool yellow, bool blink) {
   digitalWrite(PIN_YELLOW, yellow ? HIGH : LOW);
 }
 
+void moveServo(int angle) {
+  if (!servoOn) {
+    guide.attach(PIN_SERVO, 500, 2400);
+    servoOn = true;
+    servoPos = angle;          // first move: unavoidable jump
+    guide.write(angle);
+  }
+  servoTarget = angle;         // later moves: slewed in loop()
+}
+
+void servoOff() {
+  if (servoOn) guide.detach();
+  servoOn = false;
+}
+
 void setGuide(bool in) {
-  guide.write(in ? GUIDE_IN_ANGLE : GUIDE_OUT_ANGLE);
+  moveServo(in ? GUIDE_IN_ANGLE : GUIDE_OUT_ANGLE);
   digitalWrite(PIN_BLUE, in ? HIGH : LOW);
 }
 
@@ -72,7 +100,7 @@ void setArm(String arg) {
   for (unsigned int i = 0; i < arg.length(); i++) {
     if (!isDigit(arg[i])) return;
   }
-  guide.write(constrain(arg.toInt(), ARM_MIN, ARM_MAX));
+  moveServo(constrain(arg.toInt(), ARM_MIN, ARM_MAX));
 }
 
 void handle(String cmd) {
@@ -85,6 +113,7 @@ void handle(String cmd) {
   else if (cmd == "RESULT MISS") resultLeds(false, true, true);
   else if (cmd == "GUIDE IN")    setGuide(true);
   else if (cmd == "GUIDE OUT")   setGuide(false);
+  else if (cmd == "SERVO OFF")   servoOff();
   else if (cmd == "PING")        Serial.println("PONG");
 }
 
@@ -98,8 +127,7 @@ void setup() {
 
   ESP32PWM::allocateTimer(0);
   guide.setPeriodHertz(50);
-  guide.attach(PIN_SERVO, 500, 2400);
-  guide.write(ARM_CENTER);  // face mode parks here; manual mode sends GUIDE OUT on start
+  // Servo stays unpowered (no signal) until the laptop sends a command.
 
   // Startup self-test: each LED in turn, so you can see the wiring is right.
   int leds[] = {PIN_GREEN, PIN_YELLOW, PIN_BLUE};
@@ -122,6 +150,17 @@ void loop() {
   }
 
   unsigned long now = millis();
+
+  // Servo slew: step towards the target every 20 ms.
+  if (servoOn && now - lastSlew >= 20) {
+    float step = SLEW_DEG_PER_S * (now - lastSlew) / 1000.0;
+    lastSlew = now;
+    float d = servoTarget - servoPos;
+    if (d != 0) {
+      servoPos += (fabs(d) <= step) ? d : (d > 0 ? step : -step);
+      guide.write((int)round(servoPos));
+    }
+  }
 
   // Miss = blinking yellow
   if (yellowBlink && now - lastBlink > 200) {
