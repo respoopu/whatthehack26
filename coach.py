@@ -8,10 +8,17 @@ SPOKEN = {
     "miss": "Missed the eye.",
 }
 
+# Face mode: anywhere in the eye is a hit; there is no pocket and no near miss.
+SPOKEN_FACE = {
+    "hit": "Good. The drop landed in the eye.",
+    "miss": "Missed the eye.",
+}
+
 
 class Coach:
-    def __init__(self, settings):
+    def __init__(self, settings, face_mode=False):
         self.s = settings
+        self.face_mode = face_mode  # no guide ring in face mode: the servo is the arm
         self.guide = False
         self.miss_streak = 0
         self.hit_streak = 0
@@ -21,7 +28,7 @@ class Coach:
     def on_result(self, r):
         """Returns (actions, speech). actions: list of "guide_in" / "guide_out"."""
         actions = []
-        speech = [SPOKEN[r.outcome]]
+        speech = [(SPOKEN_FACE if self.face_mode else SPOKEN)[r.outcome]]
         if r.hint:
             speech.append(r.hint)
         if "multiple_drops" in r.errors:
@@ -34,6 +41,8 @@ class Coach:
             self.miss_streak += 1
             self.hit_streak = 0
 
+        if self.face_mode:
+            return actions, " ".join(speech)
         if not self.guide and self.miss_streak >= self.s["guide_deploy_after_misses"]:
             self.guide = True
             self.hit_streak = 0
@@ -82,7 +91,7 @@ class Coach:
         if not recs and n:
             recs.append("Technique looks good. No aid needed; recheck at the next visit.")
 
-        return {
+        out = {
             "trials": n,
             "outcomes": dict(outcomes),
             "hit_rate": rate(h),
@@ -95,3 +104,7 @@ class Coach:
             "guide_in_at_end": self.guide,
             "recommendations": recs,
         }
+        if self.face_mode:
+            for k in ("hit_rate_unaided", "hit_rate_with_guide", "guide_events", "guide_in_at_end"):
+                del out[k]
+        return out

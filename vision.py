@@ -27,8 +27,8 @@ class Analysis:
 @dataclass
 class TrialResult:
     trial: int
-    outcome: str                   # "hit" | "near" | "miss"
-    zone: str                      # zone name, or "off_plate"
+    outcome: str                   # "hit" | "near" | "miss" (face mode: "hit" | "miss")
+    zone: str                      # zone name, or the zones' outside name ("off_plate" / "off_face")
     drops: int
     x: float = None
     y: float = None
@@ -274,7 +274,7 @@ class TrialRunner:
         fx, fy = self.to_full(b.cx, b.cy)
         z = self.zones.classify((fx, fy))
         outcome = z["outcome"] if z else "miss"
-        zone = z["name"] if z else "off_plate"
+        zone = z["name"] if z else self.zones.outside
         hint, dist = self.zones.offset_hint((fx, fy))
         errors = []
         if outcome == "near":

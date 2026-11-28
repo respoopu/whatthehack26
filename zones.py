@@ -15,11 +15,13 @@ ZONE_DEFS = [
 
 
 class Zones:
-    def __init__(self, zones, size=None):
+    def __init__(self, zones, size=None, outside="off_plate"):
         # zones: list of dicts {name, label, outcome, color, points:[[x,y],...]}
         # size: [width, height] of the camera image the zones were drawn on
+        # outside: zone name reported for a drop that is in no zone
         self.zones = zones
         self.size = list(size) if size else None
+        self.outside = outside
         for z in self.zones:
             z["np"] = np.array(z["points"], dtype=np.int32)
 
@@ -30,11 +32,13 @@ class Zones:
             return None
         with open(path, encoding="utf-8") as f:
             data = json.load(f)
-        return cls(data["zones"], data.get("size"))
+        return cls(data["zones"], data.get("size"), data.get("outside", "off_plate"))
 
     def save(self, path):
         data = {"size": self.size,
                 "zones": [{k: v for k, v in z.items() if k != "np"} for z in self.zones]}
+        if self.outside != "off_plate":
+            data["outside"] = self.outside
         with open(path, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2)
 
@@ -58,7 +62,8 @@ class Zones:
         m = np.zeros(shape[:2], np.uint8)
         plate = self.get("plate")
         polys = [plate["np"]] if plate else [z["np"] for z in self.zones]
-        cv2.fillPoly(m, polys, 255)
+        for p in polys:  # one at a time: fillPoly on overlapping polygons leaves the overlap as a hole
+            cv2.fillPoly(m, [p], 255)
         return m
 
     @staticmethod
