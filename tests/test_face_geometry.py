@@ -62,3 +62,16 @@ def test_trim_cuts_edges():
     f = np.zeros((720, 1280, 3), np.uint8)
     assert face.trim(f, [10, 20, 30, 40]).shape == (690, 1210, 3)
     assert face.trim(f, [0, 0, 0, 0]).shape == f.shape
+
+
+def test_aim_target_below_iris_centre():
+    # The arm steers towards the lower half of the eye (nearer the lower-lid pocket).
+    lm = facefake.landmarks()  # eye 0 iris centre (640, 330), iris diameter 90 px, face upright
+    e = face.aim_error(lm, (640, 330), target_down=0.25)
+    assert abs(e.up - 0.25) < 1e-3 and abs(e.target[1] - 352.5) < 1e-3
+    e = face.aim_error(lm, (640, 352.5), target_down=0.25)
+    assert abs(e.up) < 1e-3 and abs(e.side) < 1e-3
+    Hk = np.vstack([cv2.getRotationMatrix2D((640, 360), 90, 1.0), [0, 0, 1]])
+    p = facefake.transform(np.array([[640, 352.5]], np.float32), Hk)[0]
+    e = face.aim_error(facefake.transform(lm, Hk), p, target_down=0.25)
+    assert abs(e.up) < 1e-3 and abs(e.side) < 1e-3  # "down" follows the face, not the image

@@ -37,7 +37,7 @@ class TrialResult:
     hint: str = None
     errors: list = field(default_factory=list)
     guide_deployed: bool = False
-    err_up: float = None           # face mode: landing vs nearest eye centre, iris diameters (+ = towards forehead)
+    err_up: float = None           # face mode: landing vs aim target (lower half of nearest eye), iris diameters (+ = towards forehead)
     err_side: float = None         # face mode: + = towards the person's left
     t: float = field(default_factory=time.time)
 

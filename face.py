@@ -102,17 +102,23 @@ class AimError:
     target: tuple            # (x, y) eye centre (iris centre landmark)
 
 
-def aim_error(lm, pt):
-    """Where pt is relative to the nearest eye, along the face's own axes, in iris units."""
+def aim_error(lm, pt, target_down=0.0):
+    """Where pt is relative to the nearest eye's target, along the face's own axes, in iris units.
+
+    The target is target_down iris diameters below the iris centre (towards the chin),
+    i.e. the lower half of the eye, nearer the lower-lid pocket. on_target is still
+    "anywhere inside the eye"."""
     lm = np.asarray(lm, np.float64)
     p = np.asarray(pt, np.float64).reshape(2)
     centres = [lm[i[0]] for i in IRIS]
     eye = int(np.argmin([np.linalg.norm(p - c) for c in centres]))
     up, side = face_axes(lm)
-    d = (p - centres[eye]) / max(iris_diameter(lm), 1e-6)
+    iris = max(iris_diameter(lm), 1e-6)
+    target = centres[eye] - target_down * iris * up
+    d = (p - target) / iris
     poly = lm[EYE_CONTOURS[eye]].astype(np.float32)
     inside = cv2.pointPolygonTest(poly, (float(p[0]), float(p[1])), False) >= 0
-    return AimError(eye, float(d @ up), float(d @ side), bool(inside), (float(centres[eye][0]), float(centres[eye][1])))
+    return AimError(eye, float(d @ up), float(d @ side), bool(inside), (float(target[0]), float(target[1])))
 
 
 def landing_hint(lm, pt, tol):

@@ -126,7 +126,7 @@ Live sources auto-retry for ~10 s if frames drop, so a Wi-Fi hiccup won't end th
    picture, **D** shows debug masks, **Q** quits and writes the summary.
 
 If the arm moves the wrong way set `arm_invert`; if left/right is spoken the
-wrong way round set `side_invert`; tune `arm_gain` if it moves too far or not far enough, and `arm_update_s` (default: one move every 2 s) if it feels too twitchy or too slow.
+wrong way round set `side_invert`; tune `arm_gain` if it moves too far or not far enough, and `arm_update_s` (default: one move every 2 s) if it feels too twitchy or too slow. The arm aims at the lower half of the eye (`aim_target_down`, 0.25 iris widths below the iris centre); a drop anywhere in the eye still counts as a hit.
 
 ## Run order (manual mode, `--manual-zones`)
 

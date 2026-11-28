@@ -66,7 +66,7 @@ class FaceMode:
 
         if lm is not None:
             self.aim_pt = aim_point(frame.shape, self.offset, iris_diameter(lm))
-            self.err = aim_error(lm, self.aim_pt)
+            self.err = aim_error(lm, self.aim_pt, self.s["aim_target_down"])
         else:
             self.aim_pt = self.err = None
         angle = self.ctrl.update(self.err, now)
@@ -121,7 +121,7 @@ class FaceMode:
             self.runner.stop()  # not a scored trial: no extra-drop watch, no HIT/MISS on screen
             print(f"[aim] calibrated: offset {self.offset[0]:+.2f}, {self.offset[1]:+.2f} iris diameters")
             return ("calibrated", r)
-        e = aim_error(self.anchor_lm, (r.x, r.y))
+        e = aim_error(self.anchor_lm, (r.x, r.y), self.s["aim_target_down"])
         r.err_up, r.err_side = round(e.up, 2), round(e.side, 2)
         if r.outcome == "miss":
             r.hint = hint_from_error(e, self.s["hint_tol"])

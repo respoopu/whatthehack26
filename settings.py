@@ -63,6 +63,9 @@ DEFAULTS = {
     "arm_min": 30,
     "arm_max": 150,
     "arm_gain": 15.0,
+    # The arm aims this many iris diameters below the iris centre: the lower half of
+    # the eye, nearer the lower-lid pocket. Scoring is unchanged (anywhere in the eye = hit).
+    "aim_target_down": 0.25,
     # No correction while the up/down error is within this many iris diameters of the eye centre.
     "arm_deadband": 0.5,
     # Flip if the arm moves the wrong way.

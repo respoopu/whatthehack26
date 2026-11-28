@@ -155,3 +155,13 @@ def test_side_cue_does_not_follow_result(tmp_path):
                 res_at = i
     assert res_at is not None
     assert not [t for j, t in said if res_at <= j < res_at + 90]
+
+
+@pytest.mark.parametrize("down", [0.25, 0.0])
+def test_live_aim_targets_aim_target_down(tmp_path, down):
+    from face import IRIS, face_axes, iris_diameter
+    fm, _, _, _ = run([synth.base()] * 3, tmp_path, settings={"aim_target_down": down}, jitter=0)
+    centre = fm.lm[IRIS[fm.err.eye][0]]
+    up, _ = face_axes(fm.lm)
+    below = float((centre - np.asarray(fm.err.target)) @ up) / iris_diameter(fm.lm)
+    assert abs(below - down) < 0.02
