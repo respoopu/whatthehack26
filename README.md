@@ -110,6 +110,8 @@ Live sources auto-retry for ~10 s if frames drop, so a Wi-Fi hiccup won't end th
    in `settings.json`, e.g. `[0, 120, 0, 0]` trims 120 px off the bottom).
 2. **Print** a life-size face photo with **no blue in it** (brown/dark eyes) and
    lay it flat, face up. Glossy or laminated paper wipes clean.
+   Keep the face roughly upright in the phone's picture, and hold the rig still
+   after squeezing until the result (calibration uses where the drop is then).
 3. **Start:** `python app.py --camera 1 --serial /dev/cu.usbserial-XXXX`. Hold the
    rig 15-30 cm above the print so the whole face is in view. Eye and face
    outlines follow the print; the crosshair is where a drop would land.
