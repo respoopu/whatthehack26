@@ -53,7 +53,7 @@ def test_full_session_with_keys(tmp_path, monkeypatch, stub_gui):
     # needed (video ends). 'r' before trial 1 is also exercised.
     stub_gui.update({1: ord("r"), 82: ord(" "), 160: ord(" "), 30: ord("d"), 200: ord("g"), 201: ord("g"),
                      230: ord("m")})
-    app_mod.main(["--camera", "v.avi", "--no-audio"])
+    app_mod.main(["--camera", "v.avi", "--no-audio", "--manual-zones"])
 
     sess = next((tmp_path / "sessions").iterdir())
     lines = [json.loads(x) for x in open(sess / "trials.jsonl")]
@@ -69,7 +69,7 @@ def test_zone_size_mismatch_forces_redraw_headless(tmp_path, monkeypatch):
     make_video(tmp_path / "v.avi")
     json.dump({"size": [640, 480], "zones": synth.ZONES}, open(tmp_path / "zones.json", "w"))
     with pytest.raises(SystemExit, match="draw zones"):
-        app_mod.main(["--camera", "v.avi", "--headless"])
+        app_mod.main(["--camera", "v.avi", "--headless", "--manual-zones"])
 
 
 class FlakyCap:
@@ -107,7 +107,7 @@ def test_live_stream_survives_dropped_frames(tmp_path, monkeypatch):
     cap = FlakyCap(frames)
     monkeypatch.setattr(app_mod.cv2, "VideoCapture", lambda *a: cap)
     monkeypatch.setattr(app_mod.time, "sleep", lambda s: None)
-    app_mod.main(["--camera", "http://192.168.1.5:4747/video", "--headless"])
+    app_mod.main(["--camera", "http://192.168.1.5:4747/video", "--headless", "--manual-zones"])
     sess = next((tmp_path / "sessions").iterdir())
     lines = [json.loads(x) for x in open(sess / "trials.jsonl")]
     assert [x["outcome"] for x in lines] == ["hit"]

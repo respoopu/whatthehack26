@@ -1,12 +1,20 @@
-# DropCoach: eye-drop landing detector (prototype)
+# DropCoach: eye-drop aim and landing detector (prototype)
 
-A camera watches a cardboard eye plate. You give a dyed drop; the app finds where
-it landed, says **HIT** (lower-lid pocket), **NEAR MISS** (on the eye, not in the
-pocket) or **MISS**, speaks a coaching hint, lights the ESP32 LEDs, and swings
-the guide ring in after repeated misses and back out after repeated hits.
+**Face mode (default).** A phone is fixed to the eye-drop bottle and held over a
+**printed photo of a face**. The app finds the eyes (MediaPipe face landmarks),
+works out where a drop would land right now, and:
 
-No trained model: colour + "what changed since the before picture". Fast,
-explainable, and needs no training data.
+- moves the arm-rest servo to correct the **up/down** aim (towards forehead/chin),
+- says "move a little left/right" for sideways error,
+- after a squeeze, finds the blue drop on the print and says **HIT** (anywhere in
+  an eye) or **MISS**, with a hint, and lights the ESP32 LEDs.
+
+**Manual mode (`--manual-zones`).** The original setup: a fixed camera over a
+paper/cardboard eye with click-drawn zones (pocket = HIT, eye = NEAR, plate = MISS)
+and the guide ring that swings in after repeated misses.
+
+Landing detection has no trained model: colour + "what changed since the before
+picture". The drop is never tracked in mid-air.
 
 ## Setup (once)
 
@@ -95,9 +103,31 @@ macOS asks for camera permission for Terminal/VS Code the first time
 
 Live sources auto-retry for ~10 s if frames drop, so a Wi-Fi hiccup won't end the session.
 
-## Run order
+## Run order (face mode)
 
-1. **Find your camera index.** `python app.py --camera 0` (then 1, 2...). On a
+1. **Rig:** fix the bottle to the phone so the nozzle sits at an **edge** of the
+   picture, not over the face (if it shows, cut that edge off with `image_trim`
+   in `settings.json`, e.g. `[0, 120, 0, 0]` trims 120 px off the bottom).
+2. **Print** a life-size face photo with **no blue in it** (brown/dark eyes) and
+   lay it flat, face up. Glossy or laminated paper wipes clean.
+3. **Start:** `python app.py --camera 1 --serial /dev/cu.usbserial-XXXX`. Hold the
+   rig 15-30 cm above the print so the whole face is in view. Eye and face
+   outlines follow the print; the crosshair is where a drop would land.
+4. **Calibrate once:** press **C**, then **SPACE**, hold steady until "Ready",
+   give one blue drop. The crosshair now sits where drops land (saved to
+   `aim.json`). Redo it if you re-mount the bottle.
+5. **Aim:** move the rig over the print. The arm servo follows up/down error and
+   centres when the crosshair is on an eye; sideways error is spoken.
+6. **Trials:** **SPACE**, hold steady until "Ready", give ONE drop, keep holding
+   until the result. Wipe the print, SPACE again. **R** retakes the before
+   picture, **D** shows debug masks, **Q** quits and writes the summary.
+
+If the arm moves the wrong way set `arm_invert`; if left/right is spoken the
+wrong way round set `side_invert`; tune `arm_gain` / `arm_ema` if it's jumpy or slow.
+
+## Run order (manual mode, `--manual-zones`)
+
+1. **Find your camera index.** `python app.py --camera 0 --manual-zones` (then 1, 2...). On a
    Mac with an iPhone nearby, Continuity Camera often shows up as 1 or 2.
 2. **Tune the dye colour** with a few drops on a spare target:
    `python tune_color.py --camera 1` → click a drop, adjust sliders until only
@@ -107,7 +137,7 @@ Live sources auto-retry for ~10 s if frames drop, so a Wi-Fi hiccup won't end th
    Click around: (1) the whole plate, (2) the eye surface, (3) the lower-lid
    pocket. Enter after each (3+ points per zone). **F** freezes the picture if
    you'd rather click on a still. Press **Z** any time to redraw (e.g. after a bump).
-4. **Run trials:** `python app.py --camera 1 --serial /dev/cu.usbserial-XXXX`
+4. **Run trials:** `python app.py --camera 1 --manual-zones --serial /dev/cu.usbserial-XXXX`
    - **SPACE** or the ESP32 button: new trial. Keep hands off while it takes
      the "before" picture (a second or so), then it says "Ready".
    - Give one drop. When the hand leaves and the scene settles (~0.4 s) it judges.
@@ -171,8 +201,9 @@ by eye for each, and compare with `trials.jsonl`.
 
 - Two drops landing on the same spot merge into one blob (counted as one).
 - A drop that lands off the plate isn't seen; press **M**.
-- Moving the plate or camera after drawing zones breaks them; press **Z**.
-  (If this becomes a problem, add four ArUco markers; nothing here needs rewriting.)
+- Manual mode: moving the plate or camera after drawing zones breaks them; press **Z**.
+  Face mode re-finds the face every frame, so the print and phone can move.
+- Clear drops aren't detected: landing detection needs coloured practice liquid.
 - Tip-too-close and bottle-angle errors need bottle tracking (phase 2).
 
 ## Files
@@ -181,6 +212,9 @@ by eye for each, and compare with `trials.jsonl`.
 |---|---|
 | `app.py` | Live app: camera, overlay, keys, serial, voice, logging |
 | `vision.py` | Drop detection + trial state machine (no GUI, testable) |
+| `face.py` | MediaPipe face tracker + face geometry (eye zones, aim error, homography) |
+| `face_mode.py` | Face mode: aligns frames to the face, judges drops, drives aim/servo/voice |
+| `aim.py` | Servo angle from aim error, spoken left/right cues, aim calibration |
 | `zones.py` | Polygon zones, click-to-draw editor, coaching hints |
 | `coach.py` | Guide in/out logic, spoken feedback, session summary + aid recommendation |
 | `hardware.py` | ESP32 serial link, text-to-speech |

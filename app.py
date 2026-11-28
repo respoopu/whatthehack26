@@ -1,10 +1,15 @@
 """DropCoach: live eye-drop landing detector.
 
+Face mode (default): the phone is fixed to the bottle and held over a printed face.
+The app finds the eyes, moves the arm servo to correct up/down aim, speaks
+left/right corrections, and judges where the blue drop lands (HIT = in an eye).
+
     python app.py --camera 0 --serial /dev/cu.usbserial-0001     (Mac)
     python app.py --camera 0 --serial COM3                       (Windows)
+    python app.py --camera 0 --manual-zones                      (old click-drawn zones, fixed camera)
 
-Keys: SPACE next trial | R retake "before" picture | Z redraw zones | M missed plate
-      G toggle guide | D debug masks | Q quit
+Keys: SPACE next trial | C calibrate aim (face mode) | R retake "before" picture | D debug masks | Q quit
+      Manual mode only: Z redraw zones | M missed plate | G toggle guide
 """
 import argparse
 import json
@@ -13,9 +18,12 @@ import sys
 import time
 
 import cv2
+import numpy as np
 
 from camera import is_live, open_capture
 from coach import Coach
+from face import FaceTracker, FaceTrackerError, trim, warp_points, zones_from_landmarks
+from face_mode import FaceMode
 from hardware import SerialLink, Speaker
 from settings import load_settings
 from vision import TrialRunner
@@ -29,6 +37,12 @@ STATE_TEXT = {
     "ARMING": "Taking the 'before' picture... keep hands off the plate",
     "WAITING": "Ready. Give ONE drop.",
     "RESULT": "Wipe or swap the target, then SPACE for the next trial",
+}
+FACE_STATE_TEXT = {
+    "IDLE": "SPACE (or the button) to start a trial.  C = calibrate the aim point",
+    "ARMING": "Hold the phone steady over the face...",
+    "WAITING": "Ready. Give ONE drop.",
+    "RESULT": "Wipe the print, then SPACE for the next trial",
 }
 
 
@@ -75,10 +89,7 @@ def draw(frame, runner, zones, coach, debug, knob, fps):
         cv2.circle(img, p, 16, c, 3, cv2.LINE_AA)
         cv2.drawMarker(img, p, c, cv2.MARKER_CROSS, 40, 2, cv2.LINE_AA)
 
-    H, W = img.shape[:2]
-    # top status bar
-    cv2.rectangle(img, (0, 0), (W, 62), (0, 0, 0), -1)
-    cv2.putText(img, STATE_TEXT[runner.state], (12, 26), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2, cv2.LINE_AA)
+    W = img.shape[1]
     hits = sum(h["outcome"] == "hit" for h in coach.history)
     line2 = (f"Trial {runner.trial}   Hits {hits}/{len(coach.history)}   Guide {'IN' if coach.guide else 'OUT'}"
              f"   motion {runner.last_motion:.3f}")
@@ -87,33 +98,111 @@ def draw(frame, runner, zones, coach, debug, knob, fps):
     if knob is not None:
         line2 += f"   knob {knob}"
     line2 += f"   {fps:.0f} fps"
-    cv2.putText(img, line2, (12, 52), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (200, 200, 200), 1, cv2.LINE_AA)
+    _status(img, STATE_TEXT[runner.state], line2)
     if coach.guide:
         cv2.circle(img, (W - 24, 31), 12, (255, 120, 0), -1)
-
-    # big result + hint
-    if r is not None:
-        c = OUTCOME_COLOR[r.outcome]
-        txt = OUTCOME_TEXT[r.outcome] + ("  x" + str(r.drops) if r.drops > 1 else "")
-        cv2.putText(img, txt, (20, 130), cv2.FONT_HERSHEY_DUPLEX, 2.0, (0, 0, 0), 8, cv2.LINE_AA)
-        cv2.putText(img, txt, (20, 130), cv2.FONT_HERSHEY_DUPLEX, 2.0, c, 3, cv2.LINE_AA)
-        if r.hint:
-            cv2.rectangle(img, (0, H - 70), (W, H - 36), (0, 0, 0), -1)
-            cv2.putText(img, r.hint, (12, H - 46), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (255, 255, 255), 1, cv2.LINE_AA)
-
-    if runner.stale:
-        cv2.rectangle(img, (0, H - 70), (W, H - 36), (0, 0, 120), -1)
-        cv2.putText(img, "Plate looks different from the before picture (lighting? object left on it?). Press R.",
-                    (12, H - 46), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 1, cv2.LINE_AA)
-
-    cv2.rectangle(img, (0, H - 30), (W, H), (0, 0, 0), -1)
-    cv2.putText(img, "SPACE next | R retake before | Z zones | M missed plate | G guide | D debug | Q quit",
-                (12, H - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (170, 170, 170), 1, cv2.LINE_AA)
-
+    _result_text(img, r)
+    _stale_bar(img, runner, "Plate looks different from the before picture (lighting? object left on it?). Press R.")
+    _key_help(img, "SPACE next | R retake before | Z zones | M missed plate | G guide | D debug | Q quit")
     if debug and a is not None:
         _inset(img, a.change_mask, "changed", 0)
         _inset(img, a.dye_mask, "dye", 1)
     return img
+
+
+def draw_face(frame, fm, coach, debug, fps):
+    """Face-mode overlay: live eye/face outlines, aim crosshair, arm angle, result."""
+    s = fm.s
+    img = trim(frame, s["image_trim"]).copy()
+    H, W = img.shape[:2]
+    runner, a, r = fm.runner, fm.runner.last, fm.runner.result
+    if fm.lm is not None:
+        zones_from_landmarks(fm.lm, [W, H]).draw(img)
+    hinv = np.linalg.inv(fm.H) if fm.H is not None else None
+    if hinv is not None and a is not None and runner.state in ("WAITING", "RESULT"):
+        ox, oy = runner.crop[:2]
+        for b in a.blobs:
+            c = warp_points(b.contour.reshape(-1, 2) + (ox, oy), hinv).astype(np.int32)
+            cv2.polylines(img, [c], True, (255, 255, 0), 2, cv2.LINE_AA)
+    if hinv is not None and r is not None and r.x is not None:
+        p = tuple(int(v) for v in warp_points([[r.x, r.y]], hinv)[0])
+        c = OUTCOME_COLOR[r.outcome]
+        cv2.circle(img, p, 16, c, 3, cv2.LINE_AA)
+        cv2.drawMarker(img, p, c, cv2.MARKER_CROSS, 40, 2, cv2.LINE_AA)
+
+    # aim: where the drop would land now, and an arrow to the nearest eye
+    if fm.aim_pt is not None:
+        on = fm.err is not None and fm.err.on_target
+        c = (60, 220, 60) if on else (0, 140, 255)
+        p = tuple(int(v) for v in fm.aim_pt)
+        cv2.drawMarker(img, p, c, cv2.MARKER_TILTED_CROSS, 34, 3, cv2.LINE_AA)
+        if fm.err is not None and not on:
+            cv2.arrowedLine(img, p, tuple(int(v) for v in fm.err.target), c, 2, cv2.LINE_AA, tipLength=0.08)
+
+    # arm angle bar (right edge)
+    lo, hi = s["arm_min"], s["arm_max"]
+    top, bot, x = 80, H - 50, W - 30
+    cv2.rectangle(img, (x - 8, top), (x + 8, bot), (40, 40, 40), -1)
+    frac = (fm.ctrl.angle - lo) / max(1e-6, hi - lo)
+    y = int(bot - frac * (bot - top))
+    cv2.rectangle(img, (x - 12, y - 4), (x + 12, y + 4), (255, 200, 0), -1)
+    cv2.putText(img, f"arm {fm.ctrl.angle:.0f}", (x - 70, top - 8), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 200, 0), 1,
+                cv2.LINE_AA)
+
+    if fm.calibrating:
+        line1 = "CALIBRATING: the next drop sets the aim point" + ("" if runner.state == "WAITING" else " (SPACE first)")
+    elif fm.waiting_for_face:
+        line1 = "Looking for the face..."
+    else:
+        line1 = FACE_STATE_TEXT[runner.state]
+    hits = sum(h["outcome"] == "hit" for h in coach.history)
+    line2 = (f"Trial {runner.trial}   Hits {hits}/{len(coach.history)}   "
+             f"{'face OK' if fm.lm is not None else 'NO FACE'}   motion {runner.last_motion:.3f}")
+    if a is not None:
+        line2 += f"   occl {a.occlusion:.3f}"
+    line2 += f"   {fps:.0f} fps"
+    _status(img, line1, line2)
+    _result_text(img, r)
+    _stale_bar(img, runner, "The face looks different from the before picture (lighting? something on the print?). Press R.")
+    _key_help(img, "SPACE trial | C calibrate aim | R retake before | D debug | Q quit")
+    if debug and a is not None:
+        _inset(img, a.change_mask, "changed", 0)
+        _inset(img, a.dye_mask, "dye", 1)
+    return img
+
+
+def _status(img, line1, line2):
+    W = img.shape[1]
+    cv2.rectangle(img, (0, 0), (W, 62), (0, 0, 0), -1)
+    cv2.putText(img, line1, (12, 26), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (255, 255, 255), 2, cv2.LINE_AA)
+    cv2.putText(img, line2, (12, 52), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (200, 200, 200), 1, cv2.LINE_AA)
+
+
+def _result_text(img, r):
+    """Big result + hint."""
+    if r is None:
+        return
+    H, W = img.shape[:2]
+    c = OUTCOME_COLOR[r.outcome]
+    txt = OUTCOME_TEXT[r.outcome] + ("  x" + str(r.drops) if r.drops > 1 else "")
+    cv2.putText(img, txt, (20, 130), cv2.FONT_HERSHEY_DUPLEX, 2.0, (0, 0, 0), 8, cv2.LINE_AA)
+    cv2.putText(img, txt, (20, 130), cv2.FONT_HERSHEY_DUPLEX, 2.0, c, 3, cv2.LINE_AA)
+    if r.hint:
+        cv2.rectangle(img, (0, H - 70), (W, H - 36), (0, 0, 0), -1)
+        cv2.putText(img, r.hint, (12, H - 46), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (255, 255, 255), 1, cv2.LINE_AA)
+
+
+def _stale_bar(img, runner, text):
+    if runner.stale:
+        H, W = img.shape[:2]
+        cv2.rectangle(img, (0, H - 70), (W, H - 36), (0, 0, 120), -1)
+        cv2.putText(img, text, (12, H - 46), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 1, cv2.LINE_AA)
+
+
+def _key_help(img, text):
+    H, W = img.shape[:2]
+    cv2.rectangle(img, (0, H - 30), (W, H), (0, 0, 0), -1)
+    cv2.putText(img, text, (12, H - 10), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (170, 170, 170), 1, cv2.LINE_AA)
 
 
 def _inset(img, mask, label, slot):
@@ -141,17 +230,28 @@ class App:
 
         if not args.headless:
             cv2.namedWindow(WIN, cv2.WINDOW_NORMAL)
-        self.zones = self._load_zones(frame)
-
+        self.face_mode = not args.manual_zones
         self.link = SerialLink(args.serial)
         self.voice = Speaker(enabled=not (args.no_audio or args.headless))
-        self.coach = Coach(self.s)
-        self.runner = TrialRunner(self.s, self.zones)
+        if self.face_mode:
+            try:
+                tracker = FaceTracker(args.face_model or self.s["face_model"])
+            except FaceTrackerError as e:
+                sys.exit(str(e))
+            self.face = FaceMode(self.s, tracker, self.link.send, self.voice.say)
+            self.zones = None
+            self.runner = self.face.runner
+            self.face.park()
+        else:
+            self.face = None
+            self.zones = self._load_zones(frame)
+            self.runner = TrialRunner(self.s, self.zones)
+            self.link.send("GUIDE OUT")
+        self.coach = Coach(self.s, face_mode=self.face_mode)
         self.session = Session()
         self.debug = False
         self.knob = None
         self.fps = 0.0
-        self.link.send("GUIDE OUT")
         if args.autostart or args.headless:
             self.next_trial()
 
@@ -174,7 +274,10 @@ class App:
 
     # ---------- actions ----------
     def next_trial(self):
-        self.runner.start_trial()
+        if self.face_mode:
+            self.face.start_trial()
+        else:
+            self.runner.start_trial()
         self.link.send("READY")
 
     def handle_result(self, r, frame):
@@ -189,6 +292,11 @@ class App:
         print(f"[trial {r.trial}] {r.outcome.upper()} zone={r.zone} drops={r.drops} "
               f"at=({r.x},{r.y}) errors={r.errors}")
 
+    def handle_calibrated(self, r, frame):
+        self.voice.say("Aim calibrated.")
+        self.session.write("calibration", r, self.render(frame, debug=False))
+        print(f"[trial {r.trial}] calibration drop at ({r.x},{r.y}) -> {self.s['aim_file']}")
+
     def handle_extra(self, r, frame):
         self.voice.say(self.coach.on_extra_drop(r))
         self.coach.record(r)
@@ -201,18 +309,23 @@ class App:
         self.link.send("GUIDE IN" if self.coach.guide else "GUIDE OUT")
 
     def render(self, frame, debug=None):
-        return draw(frame, self.runner, self.zones, self.coach,
-                    self.debug if debug is None else debug, self.knob, self.fps)
+        debug = self.debug if debug is None else debug
+        if self.face_mode:
+            return draw_face(frame, self.face, self.coach, debug, self.fps)
+        return draw(frame, self.runner, self.zones, self.coach, debug, self.knob, self.fps)
 
     # ---------- main loop ----------
     def run(self):
         try:
             self._loop()
         finally:
-            # Always save the summary and park the guide, even after Ctrl-C or a crash.
+            # Always save the summary and park the arm/guide, even after Ctrl-C or a crash.
             summary = self.coach.summary()
             self.session.close(summary)
-            self.link.send("GUIDE OUT")
+            if self.face_mode:
+                self.face.park()
+            else:
+                self.link.send("GUIDE OUT")
             self.link.close()
             self.cap.release()
             if not self.args.headless:
@@ -247,12 +360,15 @@ class App:
             if not ok:
                 break
 
-            for ev in self.runner.step(frame):
+            events = self.face.step(frame, time.time()) if self.face_mode else self.runner.step(frame)
+            for ev in events:
                 if ev[0] == "armed":
                     print(f"[trial {self.runner.trial}] armed")
                     self.voice.say("Ready.")
                 elif ev[0] == "result":
                     self.handle_result(ev[1], frame)
+                elif ev[0] == "calibrated":
+                    self.handle_calibrated(ev[1], frame)
                 elif ev[0] == "extra_drop":
                     self.handle_extra(ev[1], frame)
 
@@ -279,10 +395,15 @@ class App:
             elif k == ord(" "):
                 self.next_trial()
             elif k == ord("r"):
-                self.runner.rearm()
+                (self.face.rearm if self.face_mode else self.runner.rearm)()
                 self.link.send("READY")
             elif k == ord("d"):
                 self.debug = not self.debug
+            elif k == ord("c") and self.face_mode:
+                self.face.calibrate()
+                self.voice.say("Calibrating. Give one drop.")
+            elif k in (ord("g"), ord("m"), ord("z")) and self.face_mode:
+                print("[keys] G, M and Z only work with --manual-zones")
             elif k == ord("g"):
                 self.toggle_guide()
             elif k == ord("m"):
@@ -302,7 +423,11 @@ def main(argv=None):
     ap.add_argument("--camera", default="0", help="camera index (0, 1, 2...) or a video file to replay")
     ap.add_argument("--serial", default=None, help="ESP32 port: /dev/cu.usbserial-XXXX (Mac) or COM3 (Windows)")
     ap.add_argument("--settings", default="settings.json")
-    ap.add_argument("--zones", default="zones.json")
+    ap.add_argument("--zones", default="zones.json", help="manual mode: zones file")
+    ap.add_argument("--manual-zones", action="store_true",
+                    help="old mode: fixed camera, click-drawn zones (pocket/eye/plate) instead of face detection")
+    ap.add_argument("--face-model", default=None, help="MediaPipe face model (default from settings: "
+                                                         "models/face_landmarker.task)")
     ap.add_argument("--no-audio", action="store_true")
     ap.add_argument("--autostart", action="store_true", help="start trial 1 immediately")
     ap.add_argument("--headless", action="store_true",
