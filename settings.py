@@ -53,6 +53,35 @@ DEFAULTS = {
     # Camera.
     "frame_width": 1280,
     "frame_height": 720,
+
+    # ---- Face mode (phone fixed to the bottle, printed face) ----
+    # Pixels cut off the [top, bottom, left, right] edges, e.g. to hide the nozzle.
+    "image_trim": [0, 0, 0, 0],
+    # Arm servo: angle = centre + gain * up/down aim error (iris diameters), clamped.
+    "arm_center": 90,
+    "arm_min": 30,
+    "arm_max": 150,
+    "arm_gain": 15.0,
+    # Flip if the arm moves the wrong way.
+    "arm_invert": False,
+    # Only send a new angle when it changed by this many degrees, at most arm_max_hz times a second.
+    "arm_min_step": 2,
+    "arm_max_hz": 10,
+    # Smoothing (0-1): higher follows the aim faster but twitches more.
+    "arm_ema": 0.3,
+    # Say "move left/right" when the side error exceeds side_tol (iris diameters)
+    # for side_frames frames in a row. Flip side_invert if the direction sounds wrong.
+    "side_tol": 1.0,
+    "side_frames": 10,
+    "side_invert": False,
+    # After a miss, hint "too high/low/to the side" beyond this many iris diameters.
+    "hint_tol": 1.0,
+    # Minimum seconds between spoken aim cues; say "can't see the face" after this long without one.
+    "voice_cooldown_s": 4.0,
+    "face_lost_say_s": 1.5,
+    # Where the calibrated aim point is saved, and the MediaPipe model file.
+    "aim_file": "aim.json",
+    "face_model": "models/face_landmarker.task",
 }
 
 
