@@ -1,0 +1,264 @@
+# SteadyDrop (DropCoach): product, camera and detection notes (2026-11-28)
+
+These are reference notes from the design discussions of 2026-11-28 and the
+team's pitch PDF ("SteadyDrop — Hackathon Pitch & Competitive Differentiation").
+The code repo is still called DropCoach.
+
+Nothing here is an approved design, and nothing beyond what is already in the
+repo has been built. Items marked **(proposal)** are suggestions that have not
+been agreed.
+
+## Pitch summary (from the PDF)
+
+- **Product:** SteadyDrop, "AI-personalised ergonomic assistance for
+  independent eye-drop administration".
+  - Tagline: "Personalising assistance. Preserving independence."
+- **Name risk:** the University of Illinois Chicago used "Steady Drop" in 2023.
+  The pitch suggests "ErgoDrop AI", subject to a name check.
+- **Target users:** older adults on long-term eye drops, especially glaucoma
+  patients.
+  - They can still grip and squeeze the bottle but struggle to hold a
+    consistent position. Causes include reduced upper-limb endurance, mild
+    instability, poor coordination and unfamiliarity with the technique.
+  - Out of scope: severe tremor, weak grip, severe upper-limb disability.
+- **Solution:** an adjustable forearm/tricep cradle, computer vision,
+  personalised audio coaching, and outcome-based adaptive learning.
+  - The system compares the person's performance across comfortable support
+    configurations and remembers which one works best.
+  - The principle is "minimum effective assistance".
+- **Defensible differentiator (narrow on purpose):**
+  - Choosing the external forearm support from measured outcomes.
+  - Personalised reduction of voice prompts.
+  - Re-checking over repeat sessions.
+  - It must beat a plain fixed armrest. That is the main comparison.
+  - AI guidance, audio feedback and auto-dispensing are **not** novel: UW
+    SmartDrop already does them.
+- **AI loop:** Sense → Decide → Act → Verify → Update.
+  - The prototype uses CV plus adaptive optimisation. It is **not** a trained
+    clinical prediction model.
+  - A contextual bandit or predictive model is listed as future work.
+- **Learning steps:**
+  - *Observe:* track a coloured marker near the bottle nozzle. Measure
+    alignment and movement variability.
+  - *Evaluate:* detect coloured practice liquid landing on a white target.
+    Record hit/miss, landing error, comfort, and how much help was needed.
+  - *Adapt:* compare these conditions, using repeated hits as the primary
+    outcome:
+    - no support
+    - coaching only
+    - fixed support
+    - configurations A/B/C
+
+    Reject any configuration that is uncomfortable. If nothing improves,
+    don't force a recommendation.
+  - *Learn:* save each user's profile ("Posture Memory", later an
+    "Independence Passport"). Reduce non-essential prompts once performance
+    holds. Restore them if it drops.
+- **Voice coaching is a primary channel, not an extra.**
+  - Short directional prompts when the aim stays off.
+  - "Rest your forearm" when instability is seen.
+  - Announce the recommended configuration between attempts.
+  - Ask the user to pause and reposition when tracking is lost.
+  - Compare three guidance levels: full, corrective-only and minimal.
+  - Use macOS `say` with a cooldown and a direction mapping calibrated per user.
+- **What the pitch's demo shows:**
+  1. Baseline attempts with coloured water on a target.
+  2. The bottle's path and where the stain landed.
+  3. A spoken prompt, then a re-test.
+  4. A comparison of support configurations.
+  5. Python sends the chosen configuration to the microcontroller, and the
+     miniature servo cradle moves.
+  6. Real results are shown and the saved profile is reloaded.
+
+  "The persuasive moment is the measured reason for choosing a configuration,
+  not merely servo movement."
+- **Results to report:**
+  - hit rate
+  - landing error
+  - bottle instability
+  - comfort
+  - number of prompts
+  - a repeat run of the chosen configuration
+
+  Don't invent improvements or claim clinical effect.
+- **Honest answers prepared for judges:**
+  - No real-eye verification yet.
+  - Doesn't remove tremor.
+  - The motorised miniature is unloaded and not ready for patients.
+  - A fixed support is the comparison to beat.
+- **Commercial idea:** clinics or occupational therapists use the camera and
+  motor system to find the right setting, then the patient takes home a
+  cheaper locked passive support.
+
+## Product concept (as discussed)
+
+- The person rests their upper arm on a padded arm rest and holds and squeezes
+  the bottle themselves. The person only adjusts their arm; the app moves the
+  arm rest.
+- **Hardware today:** one servo, which moves the whole tricep section.
+- **Servo axis:** up and down along the face (forehead to chin).
+- **Left/right error:** handled by a voice reminder, not the motor.
+- **Future improvement:** full-arm control with more servos and joints. Out of
+  scope for the hackathon.
+- **Future camera:** an attachment that mounts the camera on the bottle, looking
+  from the nozzle. Not developed yet.
+- The concept picture is an AI-generated illustration, not the prototype.
+
+## Demo setup (current decisions)
+
+- **Target:** a **printed photo of a real human face**, so face and eye
+  detection is needed. The practice eye dome is no longer in the demo.
+- **Camera:** a phone (the team has no webcams), with a **top-down view of the
+  face**. The position should be whatever gives the best view of the drop
+  hitting the eye.
+- **Liquid:** blue-dyed water on the print. The existing blue-dye detector judges
+  HIT, NEAR or MISS.
+
+- **The miniature arm is shown standalone,** not attached to a person.
+- **Demo moment:** someone holds the phone camera together with the eye-drop
+  bottle above the printed face. The CV works out where the bottle is aimed
+  relative to the eye, and the miniature arm's servo moves to show the arm
+  correction needed (up/down). Left/right is spoken.
+- Phone height about 15-30 cm (it can't focus closer than about 8-10 cm). Frame
+  the whole face so MediaPipe can find it.
+
+## Team decisions (resolved 2026-11-28)
+
+These override the pitch where they differ:
+
+1. **No configuration comparison** (no A/B/C, fixed support or no-support
+   conditions, no profiles). Too much work for the hackathon. The servo only
+   needs to move the arm so the drop lands in the right place.
+2. **A coloured sticker on the bottle is fine** (ArUco is still out).
+3. **The prototype is a miniature, unloaded arm,** shown standalone. Holding the
+   camera and bottle above the eye makes the arm move, to show the correction
+   the user's arm would need.
+4. **Microcontroller: ESP32** (as in the repo). Not Arduino.
+
+## What exists in the code vs what the pitch needs
+
+**Exists (repo DropCoach):**
+
+- Blue-dye landing detection. Synthetic stress test: 599/600 correct.
+- Zone classification into pocket = HIT, eye = NEAR, plate = MISS. Zones are
+  hand-drawn in a live editor.
+- A coaching hint (too high / too low / to the side).
+- Spoken feedback.
+- A servo that swings in/out after repeated misses/hits.
+- A per-session log and summary with an aid recommendation (with vs without the
+  guide).
+
+**Missing:**
+
+- **Auto zones from a printed face.** MediaPipe landmarks → pocket = band along
+  the lower lid, eye = eye outline, plate = face outline. Re-detecting every frame
+  also fixes "paper moved, zones didn't".
+- **Landing error in mm,** not just a zone. Use iris width (about 11.7 mm) on the
+  print as the scale.
+- **Up/down vs left/right split along the face's own axis** from landmarks.
+  Up/down goes to the servo; left/right goes to voice.
+- **Continuous servo control.** The firmware only knows `GUIDE IN` and
+  `GUIDE OUT` (GPIO 13, angles 100 and 10). It needs something like
+  `ARM <angle>` with limits.
+- **Aim estimate before the drop:** where the bottle is pointing relative to the
+  pocket. How depends on the camera setup chosen.
+- **Voice cooldown** so left/right reminders don't repeat every frame.
+
+**Dropped for the hackathon (pitch features, team decision 1):**
+
+- condition comparison
+- comfort ratings
+- user profiles
+- prompt-reduction levels
+
+These stay in the pitch as product vision only.
+
+## Camera options considered (history)
+
+### 1. Fixed overhead camera over a paper eye (built)
+
+- Classical OpenCV, no trained model. It looks for pixels that are dye-coloured
+  AND changed since the "before" picture, then checks them against polygon zones.
+- Stress test: 599/600 correct. The one failure was very diluted dye.
+- Weaknesses:
+  - Any blue object counts as a drop.
+  - Drops that touch merge.
+  - Drops on a zone border can go either way.
+- Real 10-trial session: drop positions were accurate. Wrong outcomes came from
+  the paper moving while the zones stayed put.
+- ArUco markers would fix the moving paper, but are **rejected** for the demo.
+- Auto-detecting a hand-drawn eye is superseded by the printed face plus
+  MediaPipe.
+
+### 2. External camera 30-45 degrees to the side, watching the face and bottle
+
+The idea was to combine a Roboflow eyedrop-bottle dataset with MediaPipe Face
+Landmarker.
+
+- MediaPipe can't be retrained to add a bottle class. One camera doesn't need
+  one model: run MediaPipe and a small YOLO bottle detector on the same frame.
+- A single merged YOLO model (auto-label eyes with MediaPipe, train on eye,
+  bottle and tip) is possible but loses the lid points. Not worth it now.
+- The Roboflow page blocks automated access, so its contents are unverified. If
+  it is mostly close-ups, expect to label 100-200 of your own frames.
+- Risks:
+  - A tilted-back head seen from the side is a steep angle where face trackers
+    fail.
+  - The hand and bottle cover the eye at the key moment.
+  - The bottle tip is tiny in the frame.
+- A clear drop on a real eye isn't visible from there. This camera can coach aim
+  but can't confirm a hit.
+
+### 3. Camera on the bottle, looking from the nozzle (future product part)
+
+- MediaPipe needs a whole face in view, so very close range won't work.
+  - At about 15-30 cm the printed face fits in frame.
+  - An attachment would set the right distance.
+- **Team test:** with the bottle beside the phone camera, focusing on the eye
+  leaves the forming drop too blurry to see.
+- **Mid-air tracking: mostly not feasible at phone stream rates.**
+  - A 3 cm fall takes about 80 ms, which is 2-3 blurred frames at 30 fps.
+  - The forming drop is far inside the focus distance.
+  - A clear drop does glint against a dark iris.
+  - **(proposal)** Use the burst of change near the nozzle only to time the
+    release, and judge the landing instead.
+- **Moving camera:** this breaks the "before picture" comparison. Options:
+  - Re-align the before picture using face landmarks (accurate, because a flat
+    print gives a good homography).
+  - Or detect by colour alone (the print has no blue).
+- **Iris as a ruler:** iris width is about 11.7 mm, which gives distance and mm
+  per pixel. This corrects for the offset between the camera and the nozzle.
+- **Real eye (future):** time the release and check where the nozzle aimed at
+  that instant. Confirm with a blink or spillover.
+- **Hardware for the real product:**
+  - USB endoscope camera: 5-8 mm, LEDs, focuses at a few cm.
+  - ESP32-CAM: has Wi-Fi lag.
+
+## Setup notes
+
+- The venv runs Python 3.14.5 with `opencv-python` 5.1.0 and numpy 2.5.5.
+- `mediapipe` 1.2.3 has a macOS arm64 wheel for Python 3.14.
+  - It depends on `opencv-contrib-python`, which clashes with `opencv-python`
+    because both provide `cv2`.
+  - Uninstall `opencv-python` first, or pin contrib at the same version.
+- **Phone as a camera:**
+  - Continuity Camera (iPhone and Mac) shows up as a camera index. Turn off
+    Center Stage, Portrait and Studio Light.
+  - Or use DroidCam over Wi-Fi:
+    `--camera http://<ip>:4747/video/force/1280x720`.
+  - Lock exposure where possible.
+
+## Deferred
+
+- **Safety (travel limits, speed, never moving toward the eye):** skipped for
+  now by team decision. The pitch makes safety claims (unloaded miniature, a
+  manual support for people, dye only on the target), and the demo should keep
+  to them.
+
+5. **Camera setup A:** the phone is attached to the bottle and held together
+   above the print. B (fixed phone plus sticker) is the fallback.
+6. **No lower-lid target.** Landing anywhere in the eye is a HIT. The pocket and
+   NEAR outcomes are dropped.
+
+The design for building this is in
+`docs/superpowers/specs/2026-11-28-face-aim-design.md`.
