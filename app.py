@@ -25,6 +25,7 @@ from coach import Coach
 from face import FaceTracker, FaceTrackerError, trim, warp_points, zones_from_landmarks
 from face_mode import FaceMode
 from hardware import SerialLink, Speaker
+from profiles import add_user, home_angle, load_profiles, record_hit_angle, valid_name
 from settings import load_settings
 from vision import TrialRunner
 from zones import Zones, edit_zones
@@ -54,9 +55,12 @@ def open_source(src, w, h):
 
 
 class Session:
-    def __init__(self, root="sessions"):
+    def __init__(self, root="sessions", meta=None):
         self.dir = os.path.join(root, time.strftime("%Y%m%d_%H%M%S"))
         os.makedirs(self.dir, exist_ok=True)
+        if meta is not None:  # who used the rig, with or without the arm (read by web.py)
+            with open(os.path.join(self.dir, "meta.json"), "w", encoding="utf-8") as f:
+                json.dump(meta, f, indent=2)
         self.log = open(os.path.join(self.dir, "trials.jsonl"), "a", encoding="utf-8")
         print(f"[session] logging to {self.dir}")
 
@@ -222,6 +226,7 @@ class App:
     def __init__(self, args):
         self.args = args
         self.s = load_settings(args.settings)
+        self.user, home = self._resolve_user()
         self.cap = open_source(args.camera, self.s["frame_width"], self.s["frame_height"])
         ok, frame = self.cap.read()
         if not ok:
@@ -238,7 +243,7 @@ class App:
                 tracker = FaceTracker(args.face_model or self.s["face_model"])
             except FaceTrackerError as e:
                 sys.exit(str(e))
-            self.face = FaceMode(self.s, tracker, self.link.send, self.voice.say)
+            self.face = FaceMode(self.s, tracker, self.link.send, self.voice.say, home=home)
             self.zones = None
             self.runner = self.face.runner
             self.face.park()
@@ -248,7 +253,8 @@ class App:
             self.runner = TrialRunner(self.s, self.zones)
             self.link.send("GUIDE OUT")
         self.coach = Coach(self.s, face_mode=self.face_mode)
-        self.session = Session()
+        self.session = Session(meta={"user": self.user, "arm": bool(args.serial),
+                                     "started": time.time(), "demo": False})
         self.debug = False
         self.knob = None
         self.fps = 0.0
@@ -272,6 +278,22 @@ class App:
             print(f"[zones] saved {self.args.zones}")
         return zones
 
+    def _resolve_user(self):
+        """--user, else the person picked in the web app (profiles.json "active"), else Guest."""
+        path = self.args.profiles
+        user = self.args.user or load_profiles(path)["active"] or "Guest"
+        if not valid_name(user):
+            print(f"[user] '{user}' is not a valid name (letters, digits, space, - and ' only); using Guest")
+            user = "Guest"
+        user = user.strip()
+        try:
+            home = home_angle(add_user(path, user), user)
+        except OSError as e:
+            print(f"[user] could not write {path} ({e}); the arm home angle won't be learned")
+            home = None
+        print(f"[user] {user} (arm home {home if home is not None else self.s['arm_center']})")
+        return user, home
+
     # ---------- actions ----------
     def next_trial(self):
         if self.face_mode:
@@ -289,6 +311,13 @@ class App:
         self.voice.say(speech)
         self.coach.record(r)
         self.session.write("result", r, self.render(frame, debug=False))
+        if r.outcome == "hit" and r.arm_angle is not None:
+            try:
+                home = record_hit_angle(self.args.profiles, self.user, r.arm_angle,
+                                        self.s["arm_min"], self.s["arm_max"])
+                print(f"[user] {self.user}: hit with the arm at {r.arm_angle}, home angle now {home}")
+            except OSError as e:
+                print(f"[user] could not save the arm angle ({e})")
         print(f"[trial {r.trial}] {r.outcome.upper()} zone={r.zone} drops={r.drops} "
               f"at=({r.x},{r.y}) errors={r.errors}")
 
@@ -430,6 +459,8 @@ def main(argv=None):
     ap.add_argument("--face-model", default=None, help="MediaPipe face model (default from settings: "
                                                          "models/face_landmarker.task)")
     ap.add_argument("--no-audio", action="store_true")
+    ap.add_argument("--user", default=None, help="who is using the rig (default: the person picked in web.py)")
+    ap.add_argument("--profiles", default="profiles.json", help="household profiles file (shared with web.py)")
     ap.add_argument("--autostart", action="store_true", help="start trial 1 immediately")
     ap.add_argument("--headless", action="store_true",
                     help="no window: replay a video, print results, write the session log")

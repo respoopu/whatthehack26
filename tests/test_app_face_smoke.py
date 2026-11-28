@@ -78,3 +78,38 @@ def test_missing_model_exits_with_help(tmp_path, monkeypatch):
     write_video("v.avi", [synth.base()] * 5)
     with pytest.raises(SystemExit, match="--manual-zones"):
         app_mod.main(["--camera", "v.avi", "--headless"])
+
+
+def _hit_video():
+    b = synth.base()
+    hit = synth.add_drop(b, (720, 340))
+    write_video("v.avi", [b] * 25 + [synth.add_hand(hit, 500, 420)] * 10 + [hit] * 40)
+
+
+def test_session_tagged_with_user_and_home_learned(tmp_path, monkeypatch, stub_gui):
+    from profiles import load_profiles
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(app_mod, "FaceTracker", FakeTracker)
+    monkeypatch.setattr(app_mod, "SerialLink", FakeLink)
+    _hit_video()
+    stub_gui.update({2: ord(" ")})
+    app_mod.main(["--camera", "v.avi", "--no-audio", "--user", "Alex"])
+    sess = next((tmp_path / "sessions").iterdir())
+    meta = json.load(open(sess / "meta.json"))
+    assert meta["user"] == "Alex" and meta["arm"] is False and meta["demo"] is False
+    (r,) = [json.loads(x) for x in open(sess / "trials.jsonl") if '"result"' in x]
+    assert r["eye"] == "eye_l" and r["arm_angle"] == 90
+    assert load_profiles("profiles.json")["users"]["Alex"]["hit_angles"] == [90]
+
+
+def test_active_profile_used_and_home_parks_arm(tmp_path, monkeypatch, stub_gui):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(app_mod, "FaceTracker", FakeTracker)
+    monkeypatch.setattr(app_mod, "SerialLink", FakeLink)
+    (tmp_path / "profiles.json").write_text(json.dumps({"active": "Sam", "users": {"Sam": {"home_angle": 120}}}))
+    _hit_video()
+    stub_gui.update({2: ord(" ")})
+    app_mod.main(["--camera", "v.avi", "--no-audio"])
+    sess = next((tmp_path / "sessions").iterdir())
+    assert json.load(open(sess / "meta.json"))["user"] == "Sam"
+    assert FakeLink.sent[0] == "ARM 120"
