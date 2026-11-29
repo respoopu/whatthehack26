@@ -20,10 +20,10 @@ ZONES = [
 ]
 
 POCKET_PT = (640, 440)
-IRIS_PT = (640, 330)
+IRIS_PT = (670, 330)  # on the brown iris, off the pupil: black dye on a black pupil is invisible
 CHEEK_PT = (640, 550)
 
-DYE = (50, 150, 20)  # BGR, green food colouring (OpenCV hue ~67)
+DYE = (15, 15, 20)  # BGR, black food colouring as the camera sees it (V ~20)
 SKIN = (140, 170, 215)
 
 

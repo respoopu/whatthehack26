@@ -4,10 +4,21 @@ import os
 
 DEFAULTS = {
     # Dye colour range in OpenCV HSV (H 0-179, S 0-255, V 0-255).
-    # Default suits green food colouring (hue 40-85; skin and brown irises sit
-    # around hue 0-25, so they never count). Tune with tune_color.py.
-    "dye_hsv_lo": [40, 70, 40],
-    "dye_hsv_hi": [85, 255, 255],
+    # Default suits black food colouring: any hue, brightness (V) 60 or less.
+    # Only NEW dark pixels count (dye must also differ from the before picture),
+    # so pupils, hair and dark clothes already on the print are ignored. A black
+    # drop right on a black pupil barely changes the picture and can be missed.
+    # Tune with tune_color.py.
+    "dye_hsv_lo": [0, 0, 0],
+    "dye_hsv_hi": [179, 255, 60],
+    # Areas already dye-coloured in the before picture (tripod, hair, old drops) are
+    # not watched, plus this many pixels around them, so their edges shifting by a
+    # pixel or two isn't taken for a new drop.
+    "ignore_dye_pad_px": 6,
+    # Face mode: ignore dye-coloured things that touch the edge of the camera picture
+    # (black tripod legs, cable). They move with the camera, so they slide across the
+    # face when the rig moves; a drop on the face never reaches the frame edge.
+    "ignore_edge_dye": True,
 
     # A pixel counts as "changed" if it differs from the reference frame by more
     # than this (0-255, largest of the B/G/R differences, after a light blur).

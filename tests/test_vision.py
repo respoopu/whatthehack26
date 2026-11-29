@@ -101,3 +101,33 @@ def test_arming_waits_for_stillness():
     moving = [synth.noisy(synth.add_hand(b, 400 + 15 * i, 400), rng) for i in range(30)]
     r, ev = run(moving)
     assert ev == [] and r.state == r.ARMING
+
+
+def _with_leg(img, shift=0):
+    """A black tripod leg lying across the plate, optionally nudged a few pixels (camera/warp jitter)."""
+    import cv2
+    out = img.copy()
+    cv2.line(out, (360 + shift, 590), (600 + shift, 470), (25, 25, 25), 24)
+    return out
+
+
+def test_jittering_dark_object_from_before_picture_is_not_a_drop():
+    # Black dye: a black object already in the before picture (tripod leg) that shifts by a
+    # few pixels must not be judged as a new dark drop.
+    rng = np.random.default_rng(5)
+    b = _with_leg(synth.base())
+    frames = [synth.noisy(b, rng) for _ in range(20)]
+    frames += [synth.noisy(_with_leg(synth.base(), shift=4), rng) for _ in range(40)]
+    _, ev = run(frames)
+    assert [e for e in ev if e[0] == "result"] == []
+
+
+def test_drop_still_found_next_to_jittering_dark_object():
+    rng = np.random.default_rng(6)
+    frames = [synth.noisy(_with_leg(synth.base()), rng) for _ in range(20)]
+    after = synth.add_drop(_with_leg(synth.base(), shift=4), synth.POCKET_PT)
+    frames += [synth.noisy(after, rng) for _ in range(40)]
+    _, ev = run(frames)
+    res = [e[1] for e in ev if e[0] == "result"]
+    assert len(res) == 1 and res[0].zone == "pocket"
+    assert abs(res[0].x - synth.POCKET_PT[0]) < 3 and abs(res[0].y - synth.POCKET_PT[1]) < 3

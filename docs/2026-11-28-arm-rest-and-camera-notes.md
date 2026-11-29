@@ -113,7 +113,11 @@ is in `docs/superpowers/specs/2026-11-28-face-aim-design.md`. Items marked
 - **Camera:** a USB webcam (Creative Live! Cam, `--camera 0` on the MacBook)
   with a **top-down view of the face**, mounted rigidly to the eye-drop bottle.
   Replaced the phone/DroidCam setup on 2026-11-29; DroidCam still works.
-- **Liquid:** **green**-dyed water on the print (switched from blue). Landing
+- **Liquid:** **black**-dyed water on the print (2026-11-29: green was too
+  faint; strong blue beaded on the glossy print and looked black to the camera,
+  brightness ~10-45, so detection now looks for new dark spots, V <= 60).
+  Limits: a drop dead on the pupil can be missed, and any new dark object or
+  shadow on the print counts as a drop. Landing
   anywhere in the eye is a HIT; anywhere else is a MISS.
 - **Voice:** from the MacBook speakers (macOS `say`). Not from the ESP32.
 
@@ -164,7 +168,7 @@ These override the pitch where they differ:
 *Written 2026-11-28, before face mode was built. As of 2026-11-29 every item
 under "Missing" except the mm landing error is built (face mode: auto zones from
 MediaPipe, iris-unit aim error split along the face's axes, `ARM <angle>`
-servo control, voice cooldown, aim calibration). The dye is now green.*
+servo control, voice cooldown, aim calibration). The dye is now black (2026-11-29).*
 
 **Exists (repo DropCoach):**
 
@@ -465,7 +469,7 @@ data the rig already logs.
 1. Mount the bottle to the webcam (camera straight down, nozzle beside the lens).
 2. On the demo laptop:
    `.venv/bin/python app.py --camera 0 --serial /dev/cu.usbserial-1410`
-3. Calibrate with green water on the printed face: **C**, **SPACE**, one drop,
+3. Calibrate with black water on the printed face: **C**, **SPACE**, one drop,
    hold still until "Aim calibrated."
 4. Practice drops: check HIT and MISS are detected and spoken; tune the dye range
    with `tune_color.py` and `min_blob_area` if needed.

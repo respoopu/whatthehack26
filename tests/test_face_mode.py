@@ -172,3 +172,32 @@ def test_scored_drop_logs_eye_and_arm_angle(tmp_path):
     _, ev, _, _ = run(scenes_with_drop((720, 340)), tmp_path, home=120)
     (r,) = results(ev)
     assert r.eye == r.zone == "eye_l" and r.arm_angle == 120
+
+
+def run_with_rig_leg(scenes, tmp, calibrate=False):
+    """Like run(), but a black tripod leg fixed to the camera runs in from the frame edge
+    across the lower face. The camera drifts, so in face-aligned terms the leg moves."""
+    frames, lms = drifting(scenes)
+    for f in frames:
+        cv2.line(f, (440, 719), (330, 470), (20, 20, 20), 40)  # across the drift direction
+    sent, said = [], []
+    s = dict(DEFAULTS, aim_file=str(tmp / "aim.json"))
+    fm = FaceMode(s, Script(lms), sent.append, said.append)
+    if calibrate:
+        fm.calibrate()
+    fm.start_trial()
+    ev = [e for i, f in enumerate(frames) for e in fm.step(f, i / 30)]
+    return fm, ev
+
+
+def test_camera_fixed_black_leg_is_not_a_drop(tmp_path):
+    b = synth.base()
+    _, ev = run_with_rig_leg([b] * 25 + [synth.add_hand(b, 500, 420)] * 10 + [b] * 40, tmp_path)
+    assert results(ev) == []
+
+
+def test_drop_found_with_camera_fixed_black_leg_in_view(tmp_path):
+    _, ev = run_with_rig_leg(scenes_with_drop((720, 340)), tmp_path)
+    (r,) = results(ev)
+    assert r.outcome == "hit"
+    assert abs(r.x - 720) < 6 and abs(r.y - 340) < 6

@@ -78,7 +78,7 @@ def test_stale_reference_flagged():
     b = synth.base()
     feed(r, [b] * 15)
     left_behind = b.copy()
-    cv2.rectangle(left_behind, (400, 480), (520, 560), (30, 30, 30), -1)  # e.g. a cap left on the plate
+    cv2.rectangle(left_behind, (400, 480), (520, 560), (60, 200, 230), -1)  # e.g. a yellow cap left on the plate
     feed(r, [left_behind] * (DEFAULTS["stale_frames"] + 20))
     assert r.stale and r.state == r.WAITING
 

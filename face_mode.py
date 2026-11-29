@@ -13,7 +13,7 @@ import numpy as np
 
 from aim import AimController, AimVoice, aim_point, load_aim, offset_from_landing, save_aim
 from face import aim_error, hint_from_error, homography, iris_diameter, trim, warp_points, zones_from_landmarks
-from vision import TrialRunner
+from vision import TrialRunner, edge_dye_mask
 
 
 class FaceMode:
@@ -93,7 +93,7 @@ class FaceMode:
             return events
         h, w = self.anchor_shape
         warped = cv2.warpPerspective(frame, self.H, (w, h))
-        for ev in self.runner.step(warped):
+        for ev in self.runner.step(warped, self._rig_mask(frame, (w, h))):
             if ev[0] == "result":
                 ev = self._on_result(ev[1])
             elif ev[0] == "extra_drop" and self.runner.state == self.runner.IDLE:
@@ -101,6 +101,19 @@ class FaceMode:
             events.append(ev)
             self.cues.hold(now)  # the app speaks on every event; don't talk over it
         return events
+
+    def _rig_mask(self, frame, size):
+        """Face-aligned mask of what to ignore: dye-coloured things touching the camera
+        frame edge (tripod, cable), and whatever is outside the camera's view (filled
+        black by the warp), plus a margin for warp blur and jitter."""
+        if not self.s.get("ignore_edge_dye", True):
+            return None
+        m = cv2.warpPerspective(edge_dye_mask(frame, self.s), self.H, size, flags=cv2.INTER_NEAREST,
+                                borderMode=cv2.BORDER_CONSTANT, borderValue=255)
+        pad = int(self.s.get("ignore_dye_pad_px", 0))
+        if pad > 0:
+            m = cv2.dilate(m, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * pad + 1, 2 * pad + 1)))
+        return m
 
     def _anchor(self, lm, shape, new_trial):
         self.anchor_lm = np.array(lm, np.float32)

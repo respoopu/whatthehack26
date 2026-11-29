@@ -1,13 +1,13 @@
 {
   "dye_hsv_lo": [
-    40,
-    70,
-    40
+    0,
+    0,
+    0
   ],
   "dye_hsv_hi": [
-    85,
+    179,
     255,
-    255
+    60
   ],
   "diff_thresh": 28,
   "min_blob_area": 40,
@@ -23,8 +23,28 @@
   "guide_retract_after_hits": 2,
   "frame_width": 1280,
   "frame_height": 720,
+  "image_trim": [
+    0,
+    0,
+    0,
+    0
+  ],
   "arm_center": 132,
   "arm_min": 65,
   "arm_max": 180,
-  "side_invert": true
+  "arm_gain": 15.0,
+  "aim_target_down": 0.25,
+  "arm_deadband": 0.5,
+  "arm_invert": false,
+  "arm_update_s": 2.0,
+  "arm_min_step": 3,
+  "side_tol": 1.0,
+  "side_frames": 10,
+  "side_invert": true,
+  "hint_tol": 1.0,
+  "voice_cooldown_s": 4.0,
+  "face_lost_say_s": 1.5,
+  "face_align_tol_px": 3,
+  "aim_file": "aim.json",
+  "face_model": "models/face_landmarker.task"
 }

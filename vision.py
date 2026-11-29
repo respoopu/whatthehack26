@@ -63,6 +63,18 @@ def _diff(ref, img, tol_px):
     return cv2.max(cv2.subtract(img, hi), cv2.subtract(lo, img))
 
 
+def edge_dye_mask(frame, s):
+    """Dye-coloured regions that touch the edge of the camera picture. With black dye
+    these are the tripod legs, hub and cable: fixed to the camera, so they slide across
+    the face when the rig moves, but a drop on the face never reaches the frame edge."""
+    hsv = cv2.cvtColor(_blur(frame), cv2.COLOR_BGR2HSV)
+    m = cv2.inRange(hsv, np.array(s["dye_hsv_lo"], np.uint8), np.array(s["dye_hsv_hi"], np.uint8))
+    _, lab = cv2.connectedComponents(m, connectivity=8)
+    edge = np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]]))
+    edge = edge[edge != 0]
+    return np.isin(lab, edge).astype(np.uint8) * 255
+
+
 class DropDetector:
     def __init__(self, settings):
         self.s = settings
@@ -73,6 +85,20 @@ class DropDetector:
     @staticmethod
     def make_reference(frames):
         return np.median(np.stack(frames), axis=0).astype(np.uint8)
+
+    def watch_mask(self, ref, roi):
+        """The part of roi to watch for drops: everything except what was already
+        dye-coloured in the before picture, plus a small margin. A drop can't show on
+        top of its own colour, and with black dye this drops the tripod, cable, hair
+        and old drops, whose edges would otherwise look new when the picture shifts
+        by a pixel or two."""
+        s = self.s
+        hsv = cv2.cvtColor(_blur(ref), cv2.COLOR_BGR2HSV)
+        old = cv2.inRange(hsv, np.array(s["dye_hsv_lo"], np.uint8), np.array(s["dye_hsv_hi"], np.uint8))
+        pad = int(s.get("ignore_dye_pad_px", 0))
+        if pad > 0:
+            old = cv2.dilate(old, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * pad + 1, 2 * pad + 1)))
+        return cv2.bitwise_and(roi, cv2.bitwise_not(old))
 
     def analyse(self, ref, frame, roi):
         s = self.s
@@ -153,6 +179,7 @@ class TrialRunner:
         self.state = self.IDLE
         self.trial = 0
         self.ref = None
+        self.watch = None         # roi minus what was already dye-coloured in the reference
         self.roi = None           # plate mask, cropped to its bounding box
         self.crop = (0, 0, 0, 0)  # x, y, w, h of that bounding box in the full frame
         self._full_shape = None
@@ -215,8 +242,9 @@ class TrialRunner:
         self.state = self.RESULT
         return ("result", self.result)
 
-    def step(self, frame):
-        """Returns a list of events: ("armed",), ("result", r), ("extra_drop", r)."""
+    def step(self, frame, ignore=None):
+        """Returns a list of events: ("armed",), ("result", r), ("extra_drop", r).
+        ignore: optional full-frame mask of pixels never to judge (e.g. the camera rig)."""
         events = []
         if self.roi is None or self._full_shape != frame.shape[:2]:
             full = self.zones.roi_mask(frame.shape)
@@ -246,6 +274,7 @@ class TrialRunner:
                 self._arm_buf = []
             if len(self._arm_buf) >= self.s["arm_frames"]:
                 self.ref = self.det.make_reference(self._arm_buf)
+                self.watch = self.det.watch_mask(self.ref, self.roi)
                 self._arm_buf = []
                 self._still = 0
                 self.state = self.WAITING
@@ -261,7 +290,10 @@ class TrialRunner:
             if self.result.zone == "off_plate" or self._result_age > self.s["extra_drop_window_frames"]:
                 return events
 
-        a = self.det.analyse(self.ref, frame, self.roi)
+        watch = self.watch
+        if ignore is not None:
+            watch = cv2.bitwise_and(watch, cv2.bitwise_not(ignore[y:y + h, x:x + w]))
+        a = self.det.analyse(self.ref, frame, watch)
         self.last = a
         settled = self._still >= self.s["settle_frames"] and a.occlusion < self.s["occlusion_frac"]
         if not settled or not a.blobs:
