@@ -21,6 +21,7 @@
     --good: #2E6B34; --bad: #A42A1C; --warn: #8A5A00;
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   html { font-size: 20px; -webkit-text-size-adjust: 100%; }
   body { margin: 0; background: var(--bg); color: var(--ink); font-size: 1.2rem; line-height: 1.5;
          font-family: "Atkinson Hyperlegible", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
@@ -57,16 +58,94 @@
   .error { color: var(--bad); font-weight: 700; }
   details summary { cursor: pointer; font-weight: 700; font-size: 1.3rem; color: var(--accent); padding: 8px 0; min-height: 48px; }
   canvas { max-width: 100%; }
+  /* Live result pop-up: shown on any page when the rig records a drop. */
+  #live-toast { position: fixed; left: 12px; right: 12px; top: 12px; z-index: 50; max-width: 656px; margin: 0 auto;
+                border-radius: 24px; padding: 20px 22px; color: #FFFFFF; box-shadow: 0 10px 30px rgba(43,29,20,.35);
+                display: flex; gap: 16px; align-items: center; cursor: pointer;
+                transform: translateY(-140%); transition: transform .35s ease; }
+  #live-toast.show { transform: translateY(0); }
+  #live-toast svg { width: 64px; height: 64px; flex: none; }
+  #live-toast .t-big { font-size: 2.6rem; font-weight: 700; line-height: 1.05; }
+  #live-toast .t-line { font-size: 1.3rem; font-weight: 700; }
+  #live-toast .t-hint { font-size: 1.1rem; }
+  .bg-hit { background: var(--good); } .bg-miss { background: var(--bad); } .bg-near { background: var(--warn); }
+  .live-dot { display: inline-block; width: .6em; height: .6em; border-radius: 999px; background: var(--bad);
+              margin-right: 6px; animation: pulse .7s infinite alternate; vertical-align: middle; }
+  @keyframes pulse { to { opacity: .25; } }
+  @media (prefers-reduced-motion: reduce) { #live-toast { transition: none; } .live-dot { animation: none; } }
 </style>
 {% block head %}{% endblock %}
 </head>
-<body>
+<body data-live-user="{% block live_user %}{% endblock %}" data-live-toast="{% block live_toast %}on{% endblock %}">
 <main>
   <header>
     <a href="{{ url_for('home') }}">DropCoach</a>
-    <a href="{{ url_for('family') }}">Family</a>
+    <span class="row" style="gap:20px">
+      <a href="{{ url_for('live') }}"><span id="live-dot" class="live-dot" hidden></span>Live</a>
+      <a href="{{ url_for('family') }}">Family</a>
+    </span>
   </header>
   {% block body %}{% endblock %}
 </main>
+<div id="live-toast" role="alert" aria-live="assertive" hidden></div>
+<script>
+/* Polls the rig's newest session. On a new drop it shows a big HIT / MISS pop-up and fires
+   "dropcoach:result"; every poll fires "dropcoach:live" (the Live page draws from it). */
+(function () {
+  const ICON = {
+    hit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>',
+    miss: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>',
+    near: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/></svg>'
+  };
+  const WORD = { hit: 'HIT', miss: 'MISS', near: 'NEAR MISS' };
+  window.DropCoachLive = { ICON, WORD };
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const body = document.body, toast = document.getElementById('live-toast'), dot = document.getElementById('live-dot');
+  let last = null, hideTimer = null, pendingReload = false;
+
+  function show(r, who) {
+    toast.className = 'bg-' + r.outcome;
+    toast.innerHTML = ICON[r.outcome] + '<div><div class="t-big">' + WORD[r.outcome] + '</div>' +
+      '<div class="t-line">' + esc(r.line) + (who ? ' · ' + esc(who) : '') + '</div>' +
+      (r.hint ? '<div class="t-hint">' + esc(r.hint) + '</div>' : '') + '</div>';
+    clearTimeout(hideTimer);
+    toast.hidden = false;
+    void toast.offsetWidth;  // lay it out off-screen first so it slides in
+    toast.classList.add('show');
+    hideTimer = setTimeout(hide, 6000);
+  }
+  function hide() {
+    clearTimeout(hideTimer);
+    toast.classList.remove('show');
+    hideTimer = setTimeout(() => { toast.hidden = true; }, 400);
+    if (pendingReload) location.reload();  // e.g. the progress page: reload to redraw the charts
+  }
+  toast.addEventListener('click', hide);
+
+  async function poll() {
+    try {
+      const r = await fetch('{{ url_for("api_live") }}', { cache: 'no-store' });
+      const st = await r.json();
+      dot.hidden = !(st.session && st.running);
+      document.dispatchEvent(new CustomEvent('dropcoach:live', { detail: st }));
+      const key = st.session ? st.session + ':' + st.n : '';
+      if (last !== null && key !== last && st.session && st.n > 0) {
+        const [prevSess, prevN] = last.split(':');
+        if (st.session !== prevSess || st.n > +prevN) {
+          const latest = st.recent[0];
+          document.dispatchEvent(new CustomEvent('dropcoach:result', { detail: { result: latest, state: st } }));
+          if (body.dataset.liveToast !== 'off') show(latest, st.user);
+          if (body.dataset.liveUser && body.dataset.liveUser === st.user) pendingReload = true;
+          if (navigator.vibrate) navigator.vibrate(latest.outcome === 'hit' ? 150 : [80, 80, 80]);
+        }
+      }
+      last = key;
+    } catch (e) { /* rig or Wi-Fi hiccup: try again next tick */ }
+    setTimeout(poll, 1500);
+  }
+  poll();
+})();
+</script>
+{% block scripts %}{% endblock %}
 </body>
 </html>

@@ -4,12 +4,14 @@
 
 Reads the rig's session logs (sessions/) and the shared profiles.json. Spoken reminders
 come from this laptop while web.py is running. There is no password: home Wi-Fi only."""
+import os
+import re
 import socket
 import threading
 import time
 from datetime import date, datetime
 
-from flask import Flask, abort, redirect, render_template, request, url_for
+from flask import Flask, abort, jsonify, redirect, render_template, request, send_from_directory, url_for
 
 from history import load_sessions, reminder_status, user_stats
 from profiles import add_user, load_profiles, set_active, set_reminders, valid_name
@@ -80,6 +82,36 @@ def pct(v):
     return "–" if v is None else f"{round(v * 100)}%"
 
 
+LIVE_RECENT = 8  # results listed on the live screen
+OUTCOME_LINE = {"hit": "In the eye!", "near": "Very close", "miss": "Missed the eye"}
+SESSION_NAME = re.compile(r"^[A-Za-z0-9_-]+$")
+
+
+def live_state(sessions):
+    """What the rig is doing now: the newest real (non-demo) session and its results, for /api/live."""
+    real = [s for s in sessions if not s["demo"]]
+    if not real:
+        return {"session": None}
+    s = real[-1]
+    name = os.path.basename(s["dir"])
+    tr = s["trials"]
+    hits = sum(t["outcome"] == "hit" for t in tr)
+
+    def item(t):
+        n = t.get("trial")
+        img = os.path.join(s["dir"], f"trial_{n:03d}.png") if isinstance(n, int) else None
+        return {"trial": n, "outcome": t["outcome"], "line": OUTCOME_LINE[t["outcome"]],
+                "hint": t.get("hint") if isinstance(t.get("hint"), str) else None,
+                "eye": {"eye_l": "left eye", "eye_r": "right eye"}.get(t.get("eye")),
+                "t": t.get("t") if isinstance(t.get("t"), (int, float)) else None,
+                "img": url_for("live_img", session=name, trial=n) if img and os.path.isfile(img) else None}
+
+    return {"session": name, "user": s["user"], "started": s["started"], "arm": s["arm"],
+            "running": not os.path.exists(os.path.join(s["dir"], "summary.json")),
+            "n": len(tr), "hits": hits, "misses": len(tr) - hits,
+            "recent": [item(t) for t in tr[-LIVE_RECENT:]][::-1]}  # newest first
+
+
 def create_app(sessions_root="sessions", profiles_path="profiles.json"):
     app = Flask(__name__)
     app.jinja_env.filters.update(when=when, pct=pct)
@@ -141,6 +173,22 @@ def create_app(sessions_root="sessions", profiles_path="profiles.json"):
             times = set_reminders(profiles_path, name, new)["users"][name]["reminders"]
             return redirect(url_for("reminders", name=name))
         return render_template("reminders.html", name=name, times=times)
+
+    @app.get("/api/live")
+    def api_live():
+        r = jsonify(live_state(load_sessions(sessions_root)))
+        r.headers["Cache-Control"] = "no-store"
+        return r
+
+    @app.get("/live/img/<session>/<int:trial>.png")
+    def live_img(session, trial):
+        if not SESSION_NAME.match(session):
+            abort(404)
+        return send_from_directory(os.path.abspath(os.path.join(sessions_root, session)), f"trial_{trial:03d}.png")
+
+    @app.get("/live")
+    def live():
+        return render_template("live.html")
 
     @app.get("/family")
     def family():

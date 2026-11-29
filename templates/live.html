@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block title %}Live · DropCoach{% endblock %}
+{% block live_toast %}off{% endblock %}
+{% block head %}
+<style>
+  #now { text-align: center; padding: 28px 20px; border-radius: 28px; margin-bottom: 16px; color: #FFFFFF;
+         transition: background-color .3s; }
+  #now.idle { background: var(--soft); color: var(--ink); }
+  #now svg { width: 96px; height: 96px; }
+  #now .word { font-size: 4.2rem; font-weight: 700; line-height: 1; margin: 6px 0 10px; }
+  #now .line { font-size: 1.5rem; font-weight: 700; }
+  #now .hint { font-size: 1.2rem; margin-top: 6px; }
+  #now.flash { animation: flash .9s ease 2; }
+  @keyframes flash { 50% { transform: scale(1.04); filter: brightness(1.15); } }
+  @media (prefers-reduced-motion: reduce) { #now.flash { animation: none; } }
+  #shot { width: 100%; border-radius: 16px; display: block; }
+  .tally { display: flex; gap: 12px; text-align: center; }
+  .tally > div { flex: 1; border-radius: 20px; padding: 14px 8px; background: var(--soft); }
+  .tally .n { font-size: 2.6rem; font-weight: 700; line-height: 1.1; }
+  .feed p { display: flex; gap: 12px; align-items: center; border-top: 2px solid var(--line); padding-top: 10px; margin-top: 10px; }
+  .feed .pill { color: #FFFFFF; font-weight: 700; border-radius: 999px; padding: 2px 14px; min-width: 5.2em; text-align: center; }
+</style>
+{% endblock %}
+{% block body %}
+<h1 style="margin-bottom:4px">Live drops</h1>
+<p id="who" class="muted" aria-live="polite">Waiting for the DropCoach…</p>
+
+<div id="now" class="idle" role="status" aria-live="assertive">
+  <div class="line">No drops yet</div>
+  <div class="hint">Give a drop on the DropCoach. The result shows here straight away.</div>
+</div>
+
+<div class="tally card" aria-live="polite">
+  <div><div class="n" id="hits">0</div>in the eye</div>
+  <div><div class="n" id="misses">0</div>missed</div>
+  <div><div class="n" id="rate">–</div>hit rate</div>
+</div>
+
+<div class="card" id="shot-card" hidden>
+  <h2>What the camera saw</h2>
+  <img id="shot" alt="The DropCoach camera picture of the last drop">
+</div>
+
+<div class="card feed" id="feed-card" hidden>
+  <h2>This session</h2>
+  <div id="feed"></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  const { ICON, WORD } = window.DropCoachLive;
+  const COLOR = { hit: 'var(--good)', miss: 'var(--bad)', near: 'var(--warn)' };
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const clock = t => t ? new Date(t * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
+  let shownImg = null, shownSession = null;
+
+  function draw(st) {
+    if (!st.session) { $('who').textContent = 'No DropCoach sessions yet.'; return; }
+    $('who').innerHTML = (st.running ? '<span class="live-dot"></span><strong>Live now</strong> · ' : 'Last session · ') +
+      esc(st.user) + (st.arm === false ? ' · no arm rest' : '');
+    $('hits').textContent = st.hits;
+    $('misses').textContent = st.misses;
+    $('rate').textContent = st.n ? Math.round(100 * st.hits / st.n) + '%' : '–';
+
+    const r = st.recent[0];
+    if (shownSession !== st.session && !r) {  // a fresh session with no drops yet
+      const now = $('now');
+      now.className = 'idle'; now.style.background = '';
+      now.innerHTML = '<div class="line">No drops yet</div><div class="hint">Give a drop on the DropCoach. The result shows here straight away.</div>';
+    }
+    shownSession = st.session;
+    if (r) {
+      const now = $('now');
+      const html = ICON[r.outcome] + '<div class="word">' + WORD[r.outcome] + '</div>' +
+        '<div class="line">' + esc(r.line) + (r.eye ? ' · ' + esc(r.eye) : '') + '</div>' +
+        (r.hint ? '<div class="hint">' + esc(r.hint) + '</div>' : '');
+      if (now.dataset.html !== html) { now.innerHTML = html; now.dataset.html = html; }
+      now.classList.remove('idle');
+      now.style.background = COLOR[r.outcome];
+    }
+    const img = r && r.img;
+    $('shot-card').hidden = !img;
+    if (img && img !== shownImg) { $('shot').src = img; shownImg = img; }
+
+    $('feed-card').hidden = !st.recent.length;
+    $('feed').innerHTML = st.recent.map(x =>
+      '<p><span class="pill" style="background:' + COLOR[x.outcome] + '">' + WORD[x.outcome] + '</span>' +
+      '<span class="grow">Drop ' + (x.trial ?? '') + (x.eye ? ' · ' + esc(x.eye) : '') + '</span>' +
+      '<span class="muted">' + clock(x.t) + '</span></p>').join('');
+  }
+
+  document.addEventListener('dropcoach:live', e => draw(e.detail));
+  document.addEventListener('dropcoach:result', () => {
+    const now = $('now');
+    now.classList.remove('flash'); void now.offsetWidth; now.classList.add('flash');
+  });
+})();
+</script>
+{% endblock %}

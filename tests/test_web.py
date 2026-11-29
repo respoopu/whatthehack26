@@ -116,3 +116,45 @@ def test_check_reminders_once_and_not_stale(tmp_path):
     (tmp_path / "s" / "x" / "trials.jsonl").write_text(json.dumps({"event": "result", "outcome": "hit", "t": 1}) + "\n")
     taken = load_sessions(str(tmp_path / "s"))
     assert check_reminders(prof, taken, at(8, 0, 30), set(), said.append) == []
+
+
+def test_live_with_no_sessions(env):
+    c, _, _ = env
+    r = c.get("/api/live")
+    assert r.status_code == 200 and r.get_json() == {"session": None}
+    assert r.headers["Cache-Control"] == "no-store"
+    assert c.get("/live").status_code == 200
+
+
+def test_live_follows_newest_real_session(env):
+    c, sessions, _ = env
+    session(sessions, "20260101_080000", "Alex", 1000.0, ["hit"])
+    session(sessions, "demo_20260102_080000", "Demo", 9000.0, ["hit", "hit"], demo=True)  # never "live"
+    session(sessions, "20260101_090000", "Mary", 2000.0, ["miss", "hit", "miss"])
+    st = c.get("/api/live").get_json()
+    assert st["session"] == "20260101_090000" and st["user"] == "Mary" and st["running"] is True
+    assert (st["n"], st["hits"], st["misses"]) == (3, 1, 2)
+    assert [x["outcome"] for x in st["recent"]] == ["miss", "hit", "miss"]  # newest first
+    assert st["recent"][0]["line"] == "Missed the eye" and st["recent"][0]["eye"] == "left eye"
+
+    # A new drop appended by the rig shows up on the next poll; summary.json means it has ended.
+    d = sessions / "20260101_090000"
+    with open(d / "trials.jsonl", "a") as f:
+        f.write(json.dumps({"event": "result", "trial": 4, "outcome": "hit", "hint": None, "t": 2010.0}) + "\n")
+    (d / "summary.json").write_text("{}")
+    st = c.get("/api/live").get_json()
+    assert st["n"] == 4 and st["recent"][0]["outcome"] == "hit" and st["running"] is False
+
+
+def test_live_snapshot_image(env):
+    c, sessions, _ = env
+    session(sessions, "20260101_090000", "Mary", 2000.0, [])
+    d = sessions / "20260101_090000"
+    (d / "trials.jsonl").write_text(json.dumps({"event": "result", "trial": 1, "outcome": "hit"}) + "\n")
+    assert c.get("/api/live").get_json()["recent"][0]["img"] is None  # no picture saved yet
+    (d / "trial_001.png").write_bytes(b"\x89PNG fake")
+    img = c.get("/api/live").get_json()["recent"][0]["img"]
+    assert img == "/live/img/20260101_090000/1.png"
+    assert c.get(img).data == b"\x89PNG fake"
+    assert c.get("/live/img/20260101_090000/2.png").status_code == 404
+    assert c.get("/live/img/..%2F..%2Fetc/1.png").status_code == 404

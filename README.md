@@ -195,6 +195,13 @@ same Wi-Fi ("Add to Home Screen" makes it look like an app).
 - **Reminders:** daily times per person. The laptop says "<Name>, it's time for
   your eye drops." Only while `web.py` is running. A reminder counts as taken if a
   session with a scored drop starts from 30 min before to 2 h after it.
+- **Live results (for the demo):** run `web.py` and `app.py` at the same time on the
+  same laptop. Every page checks the newest session every 1.5 s. When the rig scores
+  a drop, a big green **HIT** / red **MISS** banner (with the coaching hint) drops in
+  on any page, and the progress page redraws itself. **Live** (top right, red dot
+  while a session is running) is a full-screen view: the last result, the session's
+  hit/miss tally, the rig's picture of the drop and a list of this session's drops.
+  Demo-data sessions never show as live.
 - **Family view:** everyone's last drop, today's reminders (taken / missed) and
   recent hit rate.
 - **Demo data:** `.venv/bin/python seed_demo.py` adds a "Demo" profile with 8
