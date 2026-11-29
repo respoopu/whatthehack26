@@ -51,6 +51,22 @@ class ReminderThread(threading.Thread):
             time.sleep(interval)
 
 
+def next_dose(statuses):
+    """(kind, sentence) for the welcome page, from today's reminder_status list."""
+    if not statuses:
+        return "none", "No reminders set"
+    for t, st in statuses:
+        if st == "due":
+            return "due", "It's time for your eye drops"
+    for t, st in statuses:
+        if st == "upcoming":
+            return "upcoming", f"Next eye drops at {t}"
+    missed = [t for t, st in statuses if st == "missed"]
+    if missed:
+        return "missed", f"Missed today at {', '.join(missed)}"
+    return "done", "All done for today"
+
+
 def when(ts):
     if ts is None:
         return "never"
@@ -92,14 +108,23 @@ def create_app(sessions_root="sessions", profiles_path="profiles.json"):
     @app.get("/u/<name>")
     def user(name):
         p = profile(name)
+        sessions = load_sessions(sessions_root)
+        doses = reminder_status(p["users"][name]["reminders"], sessions, name, date.today(), time.time())
+        kind, line = next_dose(doses)
+        return render_template("welcome.html", name=name, kind=kind, line=line, active=p["active"],
+                               using=request.args.get("using") == "1",
+                               demo=user_stats(sessions, name)["demo"])
+
+    @app.get("/u/<name>/progress")
+    def progress(name):
+        p = profile(name)
         st = user_stats(load_sessions(sessions_root), name)
         st["home_angle"] = p["users"][name]["home_angle"]
         chart = {"labels": [when(s["started"]).rsplit(" ", 1)[0] for s in st["sessions"]],  # date only
                  "hit": [s["hit_rate"] for s in st["sessions"]],
                  "misses": [s["misses"] for s in st["sessions"]],
                  "arm": [s["arm"] is not False for s in st["sessions"]]}
-        return render_template("user.html", name=name, st=st, chart=chart, active=p["active"],
-                               using=request.args.get("using") == "1")
+        return render_template("progress.html", name=name, st=st, chart=chart)
 
     @app.post("/u/<name>/use")
     def use(name):

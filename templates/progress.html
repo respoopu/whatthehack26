@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% block title %}{{ name }}'s progress · DropCoach{% endblock %}
+{% block head %}<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>{% endblock %}
+{% block body %}
+<p><a href="{{ url_for('user', name=name) }}">← Back</a></p>
+<h1>{{ name }}'s progress {% if st.demo %}<span class="badge">demo data</span>{% endif %}</h1>
+
+{% if not st.sessions %}
+  <div class="card soft"><p>No eye drops recorded yet. Your progress shows up here after your first time on the DropCoach.</p></div>
+{% else %}
+<div class="card soft">
+  {% if st.first and st.recent.hit_rate is not none and st.first.hit_rate is not none %}
+    {% if st.recent.hit_rate > st.first.hit_rate %}
+      <p class="big">You're getting better!</p>
+    {% elif st.recent.hit_rate == st.first.hit_rate %}
+      <p class="big">Steady as you go.</p>
+    {% else %}
+      <p class="big">Keep practising.</p>
+    {% endif %}
+    <p style="font-size:1.4rem">Drops in the eye: <strong>{{ st.first.hit_rate|pct }}</strong> at first,
+      <strong>{{ st.recent.hit_rate|pct }}</strong> now.</p>
+  {% else %}
+    <p class="big">{{ st.sessions[-1].hits }} of {{ st.sessions[-1].n }} in the eye</p>
+    <p>last time. Come back after a few more sessions to see your progress.</p>
+  {% endif %}
+</div>
+
+<div class="card">
+  <h2>Drops in the eye, each time</h2>
+  <canvas id="hit" height="230"></canvas>
+  <p class="muted" style="margin-top:8px">Hollow dots: without the arm rest.</p>
+</div>
+
+<div class="card">
+  <h2>Misses each time</h2>
+  {% if st.first %}<p class="big">{{ st.first.misses_per_session }} → {{ st.recent.misses_per_session }}</p>{% endif %}
+  <canvas id="miss" height="190"></canvas>
+</div>
+
+{% if st.first and st.first.avg_dist is not none and st.recent.avg_dist is not none %}
+<div class="card">
+  <h2>How close to the target</h2>
+  <p class="big">{{ st.first.avg_dist }} → {{ st.recent.avg_dist }}</p>
+  <p class="muted">iris widths from the lower half of the eye. Smaller is better.</p>
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>Each eye</h2>
+  <p class="big">Left {{ st.eyes.eye_l|pct }} · Right {{ st.eyes.eye_r|pct }}</p>
+  {% if st.with_arm is not none and st.without_arm is not none %}
+    <h2 style="margin-top:16px">With the arm rest</h2>
+    <p class="big">{{ st.with_arm|pct }} <span class="muted" style="font-size:1.2rem;font-weight:400">vs {{ st.without_arm|pct }} without</span></p>
+  {% endif %}
+  <h2 style="margin-top:16px">Your arm position</h2>
+  <p>{{ st.home_angle ~ '°, remembered from your best drops' if st.home_angle is not none else 'Not learned yet' }}</p>
+</div>
+
+<details class="card">
+  <summary>Every session</summary>
+  {% for s in st.sessions|reverse %}
+    <p style="border-top:2px solid var(--line);padding-top:10px;margin-top:10px">
+      <strong>{{ s.started|when }}</strong><br>{{ s.hits }} of {{ s.n }} in the eye
+      {% if s.arm is false %}<span class="muted">· no arm rest</span>{% endif %}
+    </p>
+  {% endfor %}
+</details>
+
+<script>
+  const d = {{ chart|tojson }};
+  if (window.Chart) {
+    const css = getComputedStyle(document.documentElement);
+    const v = k => css.getPropertyValue(k).trim();
+    Chart.defaults.color = v('--ink');
+    Chart.defaults.font.family = '"Atkinson Hyperlegible", sans-serif';
+    Chart.defaults.font.size = 18;
+    const grid = { color: v('--line') };
+    new Chart(document.getElementById('hit'), {
+      type: 'line',
+      data: { labels: d.labels, datasets: [{ data: d.hit.map(x => x === null ? null : Math.round(x * 100)),
+        borderColor: v('--accent'), borderWidth: 4, pointBorderColor: v('--accent'), pointRadius: 8, pointBorderWidth: 3,
+        pointBackgroundColor: d.arm.map(a => a ? v('--accent') : v('--card')), tension: 0.3 }] },
+      options: { plugins: { legend: { display: false } },
+                 scales: { y: { min: 0, max: 100, grid, ticks: { stepSize: 25, callback: x => x + '%' } },
+                           x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: 4 } } } }
+    });
+    new Chart(document.getElementById('miss'), {
+      type: 'bar',
+      data: { labels: d.labels, datasets: [{ data: d.misses, backgroundColor: v('--muted'), borderRadius: 8 }] },
+      options: { plugins: { legend: { display: false } },
+                 scales: { y: { beginAtZero: true, grid, ticks: { precision: 0 } },
+                           x: { grid: { display: false }, ticks: { maxRotation: 0, autoSkip: true, maxTicksLimit: 4 } } } }
+    });
+  }
+</script>
+{% endif %}
+{% endblock %}

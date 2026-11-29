@@ -1,23 +1,22 @@
 {% extends "base.html" %}
 {% block title %}Reminders · {{ name }}{% endblock %}
 {% block body %}
+<p><a href="{{ url_for('user', name=name) }}">← Back</a></p>
 <h1>{{ name }}'s reminders</h1>
-<p class="muted">Every day at these times the laptop says "{{ name }}, it's time for your eye drops."
-  It only reminds while the web app is running on the laptop.</p>
-<div class="card">
-  {% for t in times %}
-    <form class="row" method="post" style="margin-bottom:8px">
-      <span class="grow big">{{ t }}</span>
-      <input type="hidden" name="remove" value="{{ t }}">
-      <button class="btn ghost small" type="submit">Remove</button>
-    </form>
-  {% else %}
-    <p class="muted">No reminders yet.</p>
-  {% endfor %}
-</div>
-<form class="card row" method="post">
-  <input class="grow" type="time" name="add" required>
-  <button class="btn" type="submit">Add time</button>
+<p>Every day at these times, DropCoach will say:<br><strong>"{{ name }}, it's time for your eye drops."</strong></p>
+{% for t in times %}
+  <form class="card row" method="post">
+    <span class="grow big">{{ t }}</span>
+    <input type="hidden" name="remove" value="{{ t }}">
+    <button class="btn ghost small" type="submit" aria-label="Remove {{ t }}">Remove</button>
+  </form>
+{% else %}
+  <div class="card soft"><p>No reminders yet.</p></div>
+{% endfor %}
+<form class="card" method="post">
+  <label for="add">Add a time</label>
+  <input id="add" type="time" name="add" required>
+  <button class="btn" type="submit" style="margin-top:14px">Add reminder</button>
 </form>
-<p><a href="{{ url_for('user', name=name) }}">← Back to {{ name }}</a></p>
+<p class="muted">Reminders play from the laptop while the DropCoach web app is running.</p>
 {% endblock %}

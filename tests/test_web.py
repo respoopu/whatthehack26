@@ -6,7 +6,7 @@ import pytest
 
 from history import load_sessions
 from profiles import add_user, load_profiles, set_reminders
-from web import check_reminders, create_app
+from web import check_reminders, create_app, next_dose
 
 
 @pytest.fixture
@@ -67,15 +67,26 @@ def test_reminders_add_remove(env):
     assert b"20:00" in c.get("/u/Alex/reminders").data
 
 
-def test_dashboard_shows_stats_and_demo_badge(env):
+def test_welcome_hides_stats_progress_shows_them(env):
     c, sessions, profiles = env
     add_user(profiles, "Demo")
     session(sessions, "demo_1", "Demo", 1e9, ["hit", "miss", "hit", "miss"], demo=True)
-    page = c.get("/u/Demo").data
-    assert b"demo data" in page and b"50%" in page
+    welcome = c.get("/u/Demo").data
+    assert b"Hello, Demo" in welcome and b"See my progress" in welcome and b"50%" not in welcome
+    progress = c.get("/u/Demo/progress")
+    assert progress.status_code == 200 and b"demo data" in progress.data and b"50%" in progress.data
+    assert c.get("/u/Nobody/progress").status_code == 404
     add_user(profiles, "Alex")
     session(sessions, "real", "Alex", 1.1e9, ["hit"])
-    assert b"demo data" not in c.get("/u/Alex").data
+    assert b"demo data" not in c.get("/u/Alex/progress").data
+
+
+def test_next_dose_message():
+    assert next_dose([]) == ("none", "No reminders set")
+    assert next_dose([("08:00", "taken"), ("20:00", "upcoming")]) == ("upcoming", "Next eye drops at 20:00")
+    assert next_dose([("08:00", "missed"), ("13:00", "due")]) == ("due", "It's time for your eye drops")
+    assert next_dose([("08:00", "taken"), ("20:00", "taken")]) == ("done", "All done for today")
+    assert next_dose([("08:00", "missed")]) == ("missed", "Missed today at 08:00")
 
 
 def test_family_shows_taken_and_missed(env):

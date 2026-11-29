@@ -5,47 +5,57 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="DropCoach">
+<meta name="theme-color" content="#FFFFFF">
 <title>{% block title %}DropCoach{% endblock %}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<!-- Atkinson Hyperlegible: designed by the Braille Institute for readers with low vision -->
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
 <style>
+  /* White base with brown accents, always (also when the phone is in dark mode). */
   :root {
-    --bg: #f6f7f9; --card: #ffffff; --ink: #1c2330; --muted: #6b7280; --line: #e5e7eb;
-    --accent: #0f766e; --accent-ink: #ffffff; --good: #15803d; --bad: #b91c1c; --warn: #b45309;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg: #111418; --card: #1b2027; --ink: #e8eaed; --muted: #9aa3ad; --line: #2c333c;
-            --accent: #2dd4bf; --accent-ink: #0b1514; --good: #4ade80; --bad: #f87171; --warn: #fbbf24; }
+    color-scheme: light;
+    --bg: #FFFFFF; --card: #FFFFFF; --soft: #F6EEE6; --line: #E4D6C8;
+    --ink: #2B1D14; --muted: #6B5141;
+    --accent: #7A4A2A; --accent-ink: #FFFFFF;
+    --good: #2E6B34; --bad: #A42A1C; --warn: #8A5A00;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--ink);
-         font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-  main { max-width: 640px; margin: 0 auto; padding: 16px; }
-  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
-  header a { color: var(--accent); text-decoration: none; font-weight: 600; }
-  h1 { font-size: 1.5rem; margin: 0; }
-  h2 { font-size: 1rem; margin: 0 0 8px; color: var(--muted); font-weight: 600; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 12px; }
-  .btn { display: inline-block; border: 0; border-radius: 12px; padding: 14px 18px; font: inherit; font-weight: 600;
-         background: var(--accent); color: var(--accent-ink); text-decoration: none; cursor: pointer; min-height: 48px; }
-  .btn.ghost { background: transparent; color: var(--accent); border: 1px solid var(--line); }
-  .btn.small { padding: 8px 12px; min-height: 36px; }
-  input[type=text], input[type=time] { font: inherit; padding: 12px; border-radius: 10px; border: 1px solid var(--line);
-         background: var(--bg); color: var(--ink); min-height: 48px; }
-  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  html { font-size: 20px; -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-size: 1.2rem; line-height: 1.5;
+         font-family: "Atkinson Hyperlegible", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 680px; margin: 0 auto; padding: 16px 16px 48px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+  header a { color: var(--accent); text-decoration: none; font-weight: 700; font-size: 1.1rem; padding: 8px 0; }
+  h1 { font-size: 2.2rem; line-height: 1.2; margin: 8px 0 16px; }
+  h2 { font-size: 1.2rem; margin: 0 0 8px; color: var(--muted); }
+  p { margin: 0 0 12px; }
+  a { color: var(--accent); }
+  :focus-visible { outline: 4px solid var(--accent); outline-offset: 3px; border-radius: 12px; }
+  .card { background: var(--card); border: 2px solid var(--line); border-radius: 24px; padding: 20px; margin-bottom: 16px; }
+  .soft { background: var(--soft); border-color: transparent; }
+  .btn { display: flex; align-items: center; justify-content: center; gap: 14px; width: 100%;
+         border: 0; border-radius: 20px; padding: 18px 22px; min-height: 76px; margin-bottom: 14px;
+         font: inherit; font-size: 1.4rem; font-weight: 700; text-align: center; text-decoration: none; cursor: pointer;
+         background: var(--accent); color: var(--accent-ink); }
+  .btn.ghost { background: var(--card); color: var(--ink); border: 3px solid var(--line); }
+  .btn.small { width: auto; min-height: 56px; font-size: 1.1rem; padding: 10px 18px; margin: 0; }
+  .btn svg { width: 1.4em; height: 1.4em; flex: none; }
+  input[type=text], input[type=time] { font: inherit; font-size: 1.4rem; padding: 14px 16px; border-radius: 16px;
+         border: 3px solid var(--line); background: var(--bg); color: var(--ink); min-height: 68px; width: 100%; }
+  label { display: block; font-weight: 700; margin-bottom: 8px; }
+  .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
   .grow { flex: 1; min-width: 0; }
   .muted { color: var(--muted); }
-  .badge { display: inline-block; font-size: .75rem; font-weight: 700; padding: 3px 8px; border-radius: 999px;
+  .badge { display: inline-block; font-size: 1rem; font-weight: 700; padding: 4px 14px; border-radius: 999px;
            background: var(--warn); color: var(--card); vertical-align: middle; }
-  .big { font-size: 2rem; font-weight: 700; }
-  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0 12px; }
-  .stats .big { font-size: 1.6rem; white-space: nowrap; }
-  .taken { color: var(--good); font-weight: 600; }
+  .big { font-size: 2rem; font-weight: 700; line-height: 1.2; }
+  .taken, .done { color: var(--good); font-weight: 700; }
   .missed { color: var(--bad); font-weight: 700; }
   .due { color: var(--warn); font-weight: 700; }
-  .upcoming { color: var(--muted); }
-  .error { color: var(--bad); }
-  table { width: 100%; border-collapse: collapse; }
-  td { padding: 8px 4px; border-top: 1px solid var(--line); }
-  .noarm td { color: var(--muted); }
+  .upcoming, .none { color: var(--ink); }
+  .error { color: var(--bad); font-weight: 700; }
+  details summary { cursor: pointer; font-weight: 700; font-size: 1.3rem; color: var(--accent); padding: 8px 0; min-height: 48px; }
   canvas { max-width: 100%; }
 </style>
 {% block head %}{% endblock %}
@@ -54,7 +64,7 @@
 <main>
   <header>
     <a href="{{ url_for('home') }}">DropCoach</a>
-    <a href="{{ url_for('family') }}">Family view</a>
+    <a href="{{ url_for('family') }}">Family</a>
   </header>
   {% block body %}{% endblock %}
 </main>

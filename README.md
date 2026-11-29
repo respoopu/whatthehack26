@@ -183,7 +183,10 @@ same Wi-Fi ("Add to Home Screen" makes it look like an app).
 
 - **Who's using it?** Pick or add a person, then **Use the rig as ...**. The next
   `app.py` start logs the session under that person (`app.py --user NAME` overrides).
-- **Progress:** hit rate and misses per session, first sessions vs recent, distance
+- **Welcome page:** after tapping a name, big text with the next reminder and three
+  big buttons (Start my eye drops, My reminders, See my progress). White with brown accents and
+  the Atkinson Hyperlegible font, for people with low vision.
+- **See my progress** (kept off the welcome page): hit rate and misses per session, first sessions vs recent, distance
   from the aim target, each eye, with vs without the arm rest.
 - **Remembered arm position:** after each HIT the arm angle is saved; the person's
   home angle is the median of their last 5 hits. Their next session parks the arm
