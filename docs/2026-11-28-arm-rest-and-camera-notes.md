@@ -3,7 +3,8 @@
 These are reference notes from the design discussions of 2026-11-28 and the
 team's pitch PDF ("SteadyDrop — Hackathon Pitch & Competitive Differentiation").
 The code repo is still called DropCoach. Updated 2026-11-29 with the hardware
-bring-up, arm tuning and aim-target changes (see "2026-11-29 changes" below).
+bring-up, arm tuning and aim-target changes, and the companion web app (see
+"2026-11-29 changes" below).
 
 Face mode (the printed-face demo) is built on branch `face-aim-mode`; its design
 is in `docs/superpowers/specs/2026-11-28-face-aim-design.md`. Items marked
@@ -131,6 +132,8 @@ These override the pitch where they differ:
 1. **No configuration comparison** (no A/B/C, fixed support or no-support
    conditions, no profiles). Too much work for the hackathon. The servo only
    needs to move the arm so the drop lands in the right place.
+   **Updated 2026-11-29:** household profiles were added after all, for the
+   companion web app (decision 9). There is still no condition comparison.
 2. **A coloured sticker on the bottle is fine** (ArUco is still out).
 3. **The prototype is a miniature, unloaded arm,** shown standalone. Holding the
    camera and bottle above the eye makes the arm move, to show the correction
@@ -147,6 +150,14 @@ These override the pitch where they differ:
    the ESP32: every result already has a voice line, and the LEDs show it too.
 8. **(2026-11-29) Calibrate once.** With the bottle fixed to the camera, one
    calibration drop is reused for all tests and the demo.
+9. **(2026-11-29) Companion web app.** A phone-friendly site served from the
+   laptop, with:
+   - household profiles (no passwords)
+   - a progress tracker
+   - a remembered arm position per person
+   - spoken dose reminders from the laptop
+   - a family view
+   Real remote access for family members (hosting, accounts) is future work.
 
 ## What exists in the code vs what the pitch needs
 
@@ -186,8 +197,10 @@ servo control, voice cooldown, aim calibration). The dye is now green.*
 
 - condition comparison
 - comfort ratings
-- user profiles
 - prompt-reduction levels
+
+(User profiles were dropped here too, then built on 2026-11-29 for the companion
+web app.)
 
 These stay in the pitch as product vision only.
 
@@ -371,6 +384,82 @@ it holds at different heights above the face.
 - Recalibrate if the mount is bumped or re-glued, the camera is swapped, or you
   run on another laptop (or copy `aim.json`).
 
+### Companion web app
+
+Built in the evening of 2026-11-29. Design and plan:
+- `docs/superpowers/specs/2026-11-29-companion-app-design.md`
+- `docs/superpowers/plans/2026-11-29-companion-app.md`
+
+Usage is in the README ("Companion web app").
+
+**Why:** to show judges and families that the rig helps over time, using the
+data the rig already logs.
+
+```bash
+.venv/bin/python web.py          # prints http://<laptop-ip>:8000 for the phone (same Wi-Fi)
+.venv/bin/python seed_demo.py    # optional: a "Demo" profile, always badged "demo data"
+```
+
+**Who's using it**
+- `app.py --user NAME` tags the session.
+- Without `--user`, the session goes to the person last picked on the phone.
+  Otherwise it is "Guest".
+- Each session folder now has a `meta.json` with the user, whether the arm was
+  connected, and the start time.
+- Each logged drop now has `eye` and `arm_angle`.
+
+**Pages**
+1. **Who's using it?** A list of names, plus "Add someone new".
+2. **Welcome page,** after tapping a name:
+   - large text with the next eye drops ("Next eye drops at 20:00", "It's time for
+     your eye drops", "All done for today")
+   - three big buttons: **Start my eye drops**, **My reminders**, **See my
+     progress**
+   - stats are kept off this page on purpose
+3. **Progress:**
+   - a plain sentence first ("You're getting better! 43% at first, 83% now")
+   - then charts of hit rate and misses per session, distance from the target,
+     each eye, and with vs without the arm rest
+   - the full session list is folded away
+4. **Reminders:** daily times per person. The laptop says "<Name>, it's time for
+   your eye drops." This only works while `web.py` is running.
+   - A dose counts as taken if a session with a scored drop starts between 30
+     minutes before and 2 hours after the reminder.
+   - Otherwise it is marked missed once the 2 hours have passed.
+5. **Family:** everyone's last drop, today's reminders marked taken or missed,
+   and their recent hit rate.
+
+**Look**
+- White background with brown accents. It stays light even in phone dark mode.
+- Large text: 24 px body, 28 px buttons, 44 px headings, 76 px tall buttons.
+- Atkinson Hyperlegible, a font designed for readers with low vision.
+
+**Remembered arm position**
+- After each HIT, the arm angle is saved to `profiles.json`.
+- The person's home angle is the median of their last 5 hits.
+- The arm parks there and treats it as on target: their own centre instead of
+  132 for everyone.
+- It only learns with the arm connected (`--serial`) and a named person. Guest
+  always starts at 132.
+
+**Data and safety of the file**
+- `profiles.json` is git-ignored and stays on the laptop.
+- Both programs write it through a uniquely named temp file and rename it into
+  place.
+- A file that can't be read is copied to `profiles.json.bad` instead of being
+  wiped.
+- Bad hand-edited values are ignored.
+- There is no password, so use it on a home network only.
+
+**Known limits**
+- Chart.js and the font load from the internet. Offline, the numbers still show,
+  but the charts are blank and the phone's normal font is used.
+- Doses are matched by when a session starts, not when the drop lands.
+- Restarting `web.py` within 10 minutes of a reminder repeats it.
+- The demo profile's 08:00 and 20:00 reminders speak while `web.py` runs. Remove
+  them on Demo's reminders page if that's unwanted.
+- "Start my eye drops" sets who's next; `app.py` is still started on the laptop.
+
 ### Next steps
 
 1. Mount the bottle to the webcam (camera straight down, nozzle beside the lens).
@@ -383,6 +472,8 @@ it holds at different heights above the face.
 5. Run practice sessions per person (`--user NAME`, or pick them in the web app,
    see README "Companion web app"), some with the arm and some without, so the
    progress charts show real data alongside the labelled demo profile.
+6. Before the demo: start `web.py`, open it on a phone, add the team's names,
+   and decide whether to keep the Demo profile's reminders.
 
 ## Deferred
 
